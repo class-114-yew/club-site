@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>社團系統：登入測試（P1-a）</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fafaf8; --fg:#1f2328; --muted:#6b7280; --card:#fff; --line:#d8dbe0; --accent:#0b6b4f; --err:#b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181b; --fg:#e8eaed; --muted:#9aa0a6; --card:#1f2226; --line:#383c42; --accent:#4cc79d; --err:#ff8a80; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px 16px 64px; background:var(--bg); color:var(--fg); font:16px/1.6 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; }
+  main { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 20px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+  label { display:block; font-weight:600; margin:10px 0 4px; }
+  input[type=email], input[type=text], select { width:100%; padding:10px 12px; font-size:1rem; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  .radios label { display:inline-block; font-weight:400; margin:0 16px 0 0; }
+  button { padding:10px 16px; font-size:1rem; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; margin-top:12px; }
+  button.ghost { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  button.danger { background:transparent; color:var(--err); border:1px solid var(--err); padding:4px 10px; margin:0; font-size:.9rem; }
+  button:disabled { opacity:.5; cursor:default; }
+  .msg { margin-top:12px; min-height:1.4em; }
+  .msg.err { color: var(--err); } .msg.ok { color: var(--accent); }
+  .hidden { display:none; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse: collapse; width:100%; min-width:480px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); font-size:.95rem; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; } .row > * { flex:1 1 160px; }
+  code { background:var(--bg); padding:1px 6px; border-radius:4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>社團系統：登入與權限測試</h1>
+  <p class="sub">這是 P1-a 的測試頁，用來確認驗證碼登入與人員管理。正式的提案表單與後台會在後續階段加入。</p>
+
+  <section id="loginBox">
+    <div class="radios">
+      <label><input type="radio" name="as" value="teacher" checked> 我是指導老師</label>
+      <label><input type="radio" name="as" value="staff"> 我是承辦人／管理者（後台）</label>
+    </div>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" placeholder="name@example.com">
+    <div id="codeRow" class="hidden">
+      <label for="code">6 位數驗證碼</label>
+      <input id="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="請到信箱查看">
+    </div>
+    <button id="btnSend">寄送驗證碼</button>
+    <button id="btnVerify" class="hidden">登入</button>
+    <button id="btnBack" class="ghost hidden">重新輸入信箱</button>
+    <div id="loginMsg" class="msg" role="status"></div>
+  </section>
+
+  <section id="meBox" class="hidden">
+    <p>已登入：<b id="meEmail"></b>（角色：<b id="meRole"></b>）</p>
+    <button id="btnLogout" class="ghost">登出</button>
+  </section>
+
+  <section id="staffBox" class="hidden">
+    <h2 style="font-size:1.1rem;margin:0 0 8px">人員名單</h2>
+    <div class="scroll"><table><thead><tr><th>Email</th><th>姓名</th><th>角色</th><th></th></tr></thead><tbody id="staffRows"></tbody></table></div>
+    <div id="addBox">
+      <h3 style="font-size:1rem;margin:18px 0 0">新增人員</h3>
+      <div class="row">
+        <div><label for="nEmail">Email</label><input id="nEmail" type="email"></div>
+        <div><label for="nName">姓名</label><input id="nName" type="text"></div>
+        <div><label for="nRole">角色</label><select id="nRole"><option>承辦人</option><option>代理管理員</option></select></div>
+      </div>
+      <button id="btnAdd">新增</button>
+    </div>
+    <div id="staffMsg" class="msg" role="status"></div>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  var API = (window.APP_CONFIG || {}).API_BASE || '';
+  var $ = function (id) { return document.getElementById(id); };
+  var token = '', me = null;
+  try { token = sessionStorage.getItem('tok') || ''; } catch (e) {}
+
+  function setMsg(el, text, kind) { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+  function show(el, on) { el.classList.toggle('hidden', !on); }
+  function asValue() { return document.querySelector('input[name=as]:checked').value; }
+
+  var ERR = {
+    too_many: '要求次數太多，請一小時後再試。',
+    expired: '驗證碼已過期，請重新寄送。',
+    locked: '輸入錯誤次數過多，這組驗證碼已作廢，請重新寄送。',
+    wrong: '驗證碼不正確。',
+    none: '請先寄送驗證碼。',
+    forbidden: '這個信箱沒有權限。',
+    bad_request: '輸入的資料有誤，請檢查後再試。',
+    unauthorized: '登入已失效，請重新登入。',
+    server_error: '系統暫時無法處理，請稍後再試。'
+  };
+  function errText(j, status) {
+    var base = ERR[j && j.error] || ('發生錯誤（' + status + '）');
+    if (j && j.error === 'wrong' && typeof j.left === 'number') base += '還可以再試 ' + j.left + ' 次。';
+    return base;
+  }
+
+  async function api(path, body) {
+    var headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    var res = await fetch(API + path, { method: body ? 'POST' : 'GET', headers: headers, body: body ? JSON.stringify(body) : undefined });
+    var j = {};
+    try { j = await res.json(); } catch (e) {}
+    return { status: res.status, j: j };
+  }
+
+  function renderStaff(list, myRole) {
+    var tb = $('staffRows'); tb.textContent = '';
+    list.forEach(function (s) {
+      var tr = document.createElement('tr');
+      [s.email, s.name, s.role].forEach(function (t) { var td = document.createElement('td'); td.textContent = t; tr.appendChild(td); });
+      var td = document.createElement('td');
+      var canRemove = s.role !== '系統管理者' && (myRole === '系統管理者' || (myRole === '代理管理員' && s.role === '承辦人'));
+      if (canRemove) {
+        var b = document.createElement('button'); b.className = 'danger'; b.textContent = '移除';
+        b.onclick = async function () {
+          if (!confirm('確定要移除 ' + s.email + ' 嗎？')) return;
+          var r = await api('/admin/staff', { op: 'remove', email: s.email });
+          if (r.j.ok) { renderStaff(r.j.staff, myRole); setMsg($('staffMsg'), '已移除。', 'ok'); }
+          else setMsg($('staffMsg'), errText(r.j, r.status), 'err');
+        };
+        td.appendChild(b);
+      }
+      tr.appendChild(td); tb.appendChild(tr);
+    });
+    var sel = $('nRole'); sel.textContent = '';
+    ['承辦人'].concat(myRole === '系統管理者' ? ['代理管理員'] : []).forEach(function (r) {
+      var o = document.createElement('option'); o.textContent = r; sel.appendChild(o);
+    });
+    show($('addBox'), myRole === '系統管理者' || myRole === '代理管理員');
+  }
+
+  async function enter() {
+    var r = await api('/me');
+    if (!r.j.ok) { logout(); return; }
+    me = r.j;
+    $('meEmail').textContent = me.email; $('meRole').textContent = me.role === 'teacher' ? '指導老師' : me.role;
+    show($('loginBox'), false); show($('meBox'), true);
+    var isStaff = ['系統管理者', '代理管理員', '承辦人'].indexOf(me.role) >= 0;
+    show($('staffBox'), isStaff);
+    if (isStaff) {
+      setMsg($('staffMsg'), '讀取中…');
+      var s = await api('/admin/staff');
+      if (s.j.ok) { renderStaff(s.j.staff, s.j.me.role); setMsg($('staffMsg'), ''); }
+      else setMsg($('staffMsg'), errText(s.j, s.status), 'err');
+    }
+  }
+
+  function logout() {
+    token = ''; me = null;
+    try { sessionStorage.removeItem('tok'); } catch (e) {}
+    show($('meBox'), false); show($('staffBox'), false); show($('loginBox'), true);
+    showStep1();
+  }
+  function showStep1() {
+    show($('codeRow'), false); show($('btnVerify'), false); show($('btnBack'), false); show($('btnSend'), true);
+    $('code').value = ''; setMsg($('loginMsg'), '');
+  }
+
+  $('btnSend').onclick = async function () {
+    var btn = this; btn.disabled = true; setMsg($('loginMsg'), '寄送中…');
+    try {
+      var r = await api('/auth/request', { email: $('email').value, as: asValue() });
+      if (r.j.ok) {
+        show($('codeRow'), true); show($('btnVerify'), true); show($('btnBack'), true); show($('btnSend'), false);
+        setMsg($('loginMsg'), '如果這個信箱可以使用，驗證碼會在一分鐘內寄到，請查看信箱（也請看垃圾郵件匣）。', 'ok');
+        $('code').focus();
+      } else setMsg($('loginMsg'), errText(r.j, r.status), 'err');
+    } catch (e) { setMsg($('loginMsg'), '無法連線到系統，請檢查網路。', 'err'); }
+    btn.disabled = false;
+  };
+  $('btnBack').onclick = showStep1;
+  $('btnVerify').onclick = async function () {
+    var btn = this; btn.disabled = true; setMsg($('loginMsg'), '驗證中…');
+    try {
+      var r = await api('/auth/verify', { email: $('email').value, code: $('code').value, as: asValue() });
+      if (r.j.ok) { token = r.j.token; try { sessionStorage.setItem('tok', token); } catch (e) {} await enter(); }
+      else setMsg($('loginMsg'), errText(r.j, r.status), 'err');
+    } catch (e) { setMsg($('loginMsg'), '無法連線到系統，請檢查網路。', 'err'); }
+    btn.disabled = false;
+  };
+  $('btnLogout').onclick = logout;
+  $('btnAdd').onclick = async function () {
+    var r = await api('/admin/staff', { op: 'add', email: $('nEmail').value, name: $('nName').value, role: $('nRole').value });
+    if (r.j.ok) { renderStaff(r.j.staff, me.role); setMsg($('staffMsg'), '已新增。', 'ok'); $('nEmail').value = ''; $('nName').value = ''; }
+    else setMsg($('staffMsg'), errText(r.j, r.status), 'err');
+  };
+
+  if (token) enter();
+})();
+</script>
+</body>
+</html>
