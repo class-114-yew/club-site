@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>社團提案（指導老師）</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fafaf8; --fg:#1f2328; --muted:#6b7280; --card:#fff; --line:#d8dbe0; --accent:#0b6b4f; --err:#b42318; --warn:#8a5a00; --soft:#eef6f2; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181b; --fg:#e8eaed; --muted:#9aa0a6; --card:#1f2226; --line:#383c42; --accent:#4cc79d; --err:#ff8a80; --warn:#f0b64a; --soft:#1b2a24; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:20px 14px 80px; background:var(--bg); color:var(--fg); font:16px/1.6 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size:1.35rem; margin:0 0 4px; } h2 { font-size:1.1rem; margin:0 0 10px; }
+  .sub { color:var(--muted); margin:0 0 16px; }
+  section.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  label.f { display:block; font-weight:600; margin:14px 0 4px; }
+  .help { font-size:.88rem; color:var(--muted); margin:2px 0 0; }
+  .perr { font-size:.9rem; color:var(--err); margin:2px 0 0; min-height:0; }
+  input[type=text], input[type=email], input[type=tel], input[type=number], select, textarea {
+    width:100%; padding:10px 12px; font:inherit; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  textarea { min-height:96px; resize:vertical; }
+  input:disabled, textarea:disabled, select:disabled { opacity:.7; }
+  button { padding:10px 16px; font:inherit; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  button.danger { background:transparent; color:var(--err); border:1px solid var(--err); }
+  button.small { padding:4px 10px; font-size:.9rem; }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; } .row > * { flex:1 1 200px; }
+  .msg { margin-top:10px; min-height:1.4em; } .msg.err { color:var(--err); } .msg.ok { color:var(--accent); }
+  .hidden { display:none !important; }
+  .banner { border-radius:10px; padding:10px 14px; margin-bottom:14px; background:var(--soft); border:1px solid var(--line); }
+  .banner.warn { color:var(--warn); }
+  .chip { display:inline-block; padding:1px 10px; border-radius:999px; font-size:.85rem; border:1px solid var(--line); }
+  .chip.draft { color:var(--warn); } .chip.ok { color:var(--accent); } .chip.bad { color:var(--err); }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; } th, td { text-align:left; padding:8px 8px; border-bottom:1px solid var(--line); vertical-align:top; font-size:.95rem; }
+  .steps { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .steps button { background:transparent; color:var(--fg); border:1px solid var(--line); padding:6px 12px; font-size:.92rem; }
+  .steps button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .grades label { display:inline-block; margin:0 14px 6px 0; font-weight:400; }
+  .lesson-row { display:grid; grid-template-columns: 5.2rem 1fr; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .lesson-row.pause { color:var(--muted); }
+  .lesson-row .d { font-size:.92rem; } .lesson-row textarea { min-height:60px; }
+  .footer { display:flex; justify-content:space-between; gap:10px; margin-top:16px; flex-wrap:wrap; align-items:center; }
+  .save { color:var(--muted); font-size:.9rem; }
+  ul.todo { margin:6px 0 0; padding-left:1.2rem; } ul.todo li { margin:2px 0; }
+  dl.sum { display:grid; grid-template-columns: 8rem 1fr; gap:6px 12px; margin:0; } dl.sum dt { color:var(--muted); } dl.sum dd { margin:0; white-space:pre-wrap; word-break:break-word; }
+</style>
+</head>
+<body>
+<main>
+  <h1>社團提案</h1>
+  <p class="sub" id="sub">指導老師專用。請先以 Email 驗證身分。</p>
+
+  <!-- 登入 -->
+  <section class="card" id="vLogin">
+    <label class="f" for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" placeholder="name@example.com">
+    <div id="codeRow" class="hidden">
+      <label class="f" for="code">6 位數驗證碼</label>
+      <input id="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="請到信箱查看">
+    </div>
+    <p style="margin:12px 0 0">
+      <button id="btnSend">寄送驗證碼</button>
+      <button id="btnVerify" class="hidden">登入</button>
+      <button id="btnBack" class="ghost hidden">重新輸入信箱</button>
+    </p>
+    <div id="loginMsg" class="msg" role="status"></div>
+  </section>
+
+  <!-- 已登入共用區 -->
+  <div id="vApp" class="hidden">
+    <p class="sub">已登入：<b id="meEmail"></b>　<button id="btnLogout" class="ghost small">登出</button></p>
+    <div id="banner" class="banner"></div>
+
+    <!-- 我的提案 -->
+    <section class="card" id="vList">
+      <h2>我的提案</h2>
+      <div class="scroll"><table><thead><tr><th>編號</th><th>社團名稱</th><th>狀態</th><th>最後儲存</th><th></th></tr></thead><tbody id="listRows"></tbody></table></div>
+      <p id="listEmpty" class="help hidden">目前還沒有提案。</p>
+      <p style="margin:14px 0 0"><button id="btnNew">新增提案</button></p>
+      <div id="listMsg" class="msg" role="status"></div>
+    </section>
+
+    <!-- 編輯 -->
+    <section class="card hidden" id="vEdit">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <h2 id="editTitle" style="margin:0"></h2>
+        <button id="btnToList" class="ghost small">← 回我的提案</button>
+      </div>
+      <div id="lockBox" class="banner warn hidden" style="margin-top:10px"></div>
+      <div class="steps" id="steps" style="margin-top:12px"></div>
+      <div id="stepBody"></div>
+      <div class="footer">
+        <span class="save" id="saveState"></span>
+        <span>
+          <button id="btnPrev" class="ghost">上一步</button>
+          <button id="btnSave" class="ghost">儲存草稿</button>
+          <button id="btnNext">下一步</button>
+        </span>
+      </div>
+      <div id="editMsg" class="msg" role="status"></div>
+    </section>
+  </div>
+</main>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+  var API = (window.APP_CONFIG || {}).API_BASE || '';
+  var $ = function (id) { return document.getElementById(id); };
+  var token = '', email = '';
+  try { token = sessionStorage.getItem('tok') || ''; } catch (e) {}
+
+  var info = null;          // 期別、上課日、規則
+  var cur = null;           // 目前編輯中的提案
+  var step = 1, dirty = false, saving = null, pending = false, timer = null;
+  var STEPS = ['基本資料', '師資與簡介', '招生與費用', '課程進度', '檢查'];
+  var GRADE_NAME = ['', '一', '二', '三', '四', '五', '六'];
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.slice(0, 2) === 'on') el[k] = v;
+      else if (v === true) el.setAttribute(k, '');
+      else if (v !== false && v != null) el.setAttribute(k, v);
+    });
+    for (var i = 2; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c == null || c === false) continue;
+      el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    }
+    return el;
+  }
+  function show(el, on) { el.classList.toggle('hidden', !on); }
+  function setMsg(el, text, kind) { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+  function fmtTime(iso) {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+  function fmtFull(iso) {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false, year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+  function weekday(ymd) {
+    var p = ymd.split('-').map(Number);
+    return '日一二三四五六'.charAt(new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay());
+  }
+  function mdw(ymd) { var p = ymd.split('-'); return Number(p[1]) + '/' + Number(p[2]) + '（' + weekday(ymd) + '）'; }
+
+  var ERR = {
+    too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。',
+    locked: '這份提案目前不能修改。', closed: '目前不在提案期間，無法新增提案。', no_period: '目前沒有開放中的期別。',
+    wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', bad_request: '輸入的資料有誤，請檢查後再試。',
+    not_found: '找不到這份提案。', forbidden: '沒有權限。', server_error: '系統暫時無法處理，請稍後再試。'
+  };
+  function errText(j, status) {
+    var t = ERR[j && j.error] || ('發生錯誤（' + status + '）');
+    if (j && j.error === 'wrong' && typeof j.left === 'number') t += '還可以再試 ' + j.left + ' 次。';
+    if (j && j.reason) t += '（' + j.reason + '）';
+    return t;
+  }
+
+  async function api(path, body) {
+    var headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    var res = await fetch(API + path, { method: body !== undefined ? 'POST' : 'GET', headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    var j = {};
+    try { j = await res.json(); } catch (e) {}
+    if (res.status === 401 && token) { logout('登入已失效，請重新登入。'); }
+    return { status: res.status, j: j };
+  }
+
+  // ───────── 登入 ─────────
+  function step1() {
+    show($('codeRow'), false); show($('btnVerify'), false); show($('btnBack'), false); show($('btnSend'), true);
+    $('code').value = '';
+  }
+  $('btnSend').onclick = async function () {
+    var btn = this; btn.disabled = true; setMsg($('loginMsg'), '寄送中…');
+    try {
+      var r = await api('/auth/request', { email: $('email').value, as: 'teacher' });
+      if (r.j.ok) {
+        show($('codeRow'), true); show($('btnVerify'), true); show($('btnBack'), true); show($('btnSend'), false);
+        setMsg($('loginMsg'), '驗證碼會在一分鐘內寄到，請查看信箱（也請看垃圾郵件匣）。', 'ok'); $('code').focus();
+      } else setMsg($('loginMsg'), errText(r.j, r.status), 'err');
+    } catch (e) { setMsg($('loginMsg'), '無法連線到系統，請檢查網路。', 'err'); }
+    btn.disabled = false;
+  };
+  $('btnBack').onclick = function () { step1(); setMsg($('loginMsg'), ''); };
+  $('btnVerify').onclick = async function () {
+    var btn = this; btn.disabled = true; setMsg($('loginMsg'), '驗證中…');
+    try {
+      var r = await api('/auth/verify', { email: $('email').value, code: $('code').value, as: 'teacher' });
+      if (r.j.ok) { token = r.j.token; email = r.j.email; try { sessionStorage.setItem('tok', token); } catch (e) {} await enter(); }
+      else setMsg($('loginMsg'), errText(r.j, r.status), 'err');
+    } catch (e) { setMsg($('loginMsg'), '無法連線到系統，請檢查網路。', 'err'); }
+    btn.disabled = false;
+  };
+  function logout(msg) {
+    token = ''; email = ''; cur = null; info = null; dirty = false;
+    try { sessionStorage.removeItem('tok'); } catch (e) {}
+    show($('vApp'), false); show($('vLogin'), true); step1();
+    setMsg($('loginMsg'), msg || '');
+  }
+  $('btnLogout').onclick = async function () {
+    if (dirty) await save();
+    logout('');
+  };
+
+  // ───────── 進入系統 ─────────
+  async function enter() {
+    var me = await api('/me');
+    if (!me.j.ok || me.j.role !== 'teacher') { logout('請以指導老師身分登入。'); return; }
+    email = me.j.email;
+    $('meEmail').textContent = email;
+    show($('vLogin'), false); show($('vApp'), true);
+    await loadInfo();
+    await showList();
+  }
+
+  async function loadInfo() {
+    var r = await api('/teacher/period');
+    if (!r.j.ok) { info = null; renderBanner(); return; }
+    info = r.j; renderBanner();
+  }
+  function renderBanner() {
+    var b = $('banner'); b.className = 'banner'; b.textContent = '';
+    if (!info) { b.classList.add('warn'); b.textContent = '目前沒有開放中的期別。'; return; }
+    var p = info.period;
+    b.appendChild(h('b', { text: p.name }));
+    var t = {
+      notopen: '提案尚未開放，開放時間：' + fmtFull(p.openAt),
+      open: '提案開放中。截止時間：' + fmtFull(p.deadline) + '。截止前可以反覆修改。',
+      review: '提案已截止。只有被承辦人退回補件的提案，可以在 ' + fmtFull(p.reviewDeadline) + ' 前修改。',
+      closed: '本期提案與補件都已截止。'
+    }[p.phase];
+    b.appendChild(h('div', { text: t }));
+    if (p.phase !== 'open') b.classList.add('warn');
+  }
+  function slots() { return info ? info.lessons.filter(function (l) { return !l.pause; }).length : 12; }
+
+  // ───────── 我的提案 ─────────
+  function statusChip(s) {
+    var cls = s === '草稿' ? 'draft' : (s === '核定開辦' ? 'ok' : (s === '不核定' || s === '逾期未送出' ? 'bad' : ''));
+    return h('span', { class: 'chip ' + cls, text: s });
+  }
+  async function showList() {
+    cur = null; dirty = false;
+    show($('vEdit'), false); show($('vList'), true);
+    setMsg($('listMsg'), '');
+    $('btnNew').disabled = !(info && info.period.phase === 'open');
+    var tb = $('listRows'); tb.textContent = '';
+    if (!info) { show($('listEmpty'), true); return; }
+    var r = await api('/teacher/proposals');
+    if (!r.j.ok) { setMsg($('listMsg'), errText(r.j, r.status), 'err'); return; }
+    show($('listEmpty'), r.j.proposals.length === 0);
+    r.j.proposals.forEach(function (p) {
+      var actions = h('td', null, h('button', { class: 'ghost small', text: p.editable ? '編輯' : '檢視', onclick: function () { openProposal(p.id); } }));
+      if (p.status === '草稿' && p.editable) {
+        actions.appendChild(document.createTextNode(' '));
+        actions.appendChild(h('button', { class: 'danger small', text: '刪除', onclick: function () { delDraft(p); } }));
+      }
+      tb.appendChild(h('tr', null, h('td', { text: p.id }), h('td', { text: p.name || '（未命名）' }), h('td', null, statusChip(p.status)), h('td', { text: fmtTime(p.savedAt) }), actions));
+    });
+  }
+  async function delDraft(p) {
+    if (!confirm('確定要刪除草稿「' + (p.name || p.id) + '」嗎？刪除後無法復原。')) return;
+    var r = await api('/teacher/proposal/delete', { id: p.id });
+    if (r.j.ok) showList(); else setMsg($('listMsg'), errText(r.j, r.status), 'err');
+  }
+  $('btnNew').onclick = function () {
+    cur = {
+      id: '', status: '草稿', editable: true, lockReason: '', problems: [], savedAt: null,
+      data: { name: '', type: info.rules.length ? info.rules[0].type : '', teacher: '', phone: '', education: '', experience: '', intro: '', grades: [], minN: '', maxN: '', assistant: false, extraFee: '', supplies: '' },
+      lessons: new Array(slots()).fill('')
+    };
+    dirty = false; openEditor();
+  };
+  async function openProposal(id) {
+    var r = await api('/teacher/proposal?id=' + encodeURIComponent(id));
+    if (!r.j.ok) { setMsg($('listMsg'), errText(r.j, r.status), 'err'); return; }
+    var p = r.j.proposal;
+    var ls = (p.lessons || []).slice(0, slots());
+    while (ls.length < slots()) ls.push('');
+    cur = { id: p.id, status: p.status, editable: r.j.editable, lockReason: r.j.lockReason, problems: r.j.problems || [], savedAt: p.savedAt, data: p.data, lessons: ls };
+    dirty = false; openEditor();
+  }
+
+  // ───────── 編輯 ─────────
+  function openEditor() {
+    step = 1;
+    show($('vList'), false); show($('vEdit'), true);
+    $('editTitle').textContent = cur.id ? ('提案 ' + cur.id) : '新增提案';
+    var lb = $('lockBox'); show(lb, !cur.editable); lb.textContent = cur.editable ? '' : '這份提案目前不能修改：' + (cur.lockReason || '');
+    setMsg($('editMsg'), '');
+    setSaveState(cur.savedAt ? '已儲存 ' + fmtTime(cur.savedAt) : '');
+    renderSteps(); renderStep();
+  }
+  function renderSteps() {
+    var box = $('steps'); box.textContent = '';
+    STEPS.forEach(function (name, i) {
+      box.appendChild(h('button', { class: step === i + 1 ? 'on' : '', text: (i + 1) + '. ' + name, onclick: function () { go(i + 1); } }));
+    });
+    $('btnPrev').disabled = step === 1;
+    $('btnNext').disabled = step === STEPS.length;
+    show($('btnSave'), cur.editable);
+  }
+  async function go(n) {
+    if (cur.editable && dirty) await save();
+    step = n; renderSteps(); renderStep(); window.scrollTo(0, 0);
+  }
+  $('btnPrev').onclick = function () { go(step - 1); };
+  $('btnNext').onclick = function () { go(step + 1); };
+  $('btnSave').onclick = async function () { await save(); };
+  $('btnToList').onclick = async function () {
+    if (cur && cur.editable && dirty) await save();
+    await showList();
+  };
+  window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  function setSaveState(t) { $('saveState').textContent = t || ''; }
+  function touch() {
+    if (!cur || !cur.editable) return;
+    dirty = true; setSaveState('尚未儲存…');
+    clearTimeout(timer); timer = setTimeout(save, 1500);
+  }
+
+  async function save() {
+    if (!cur || !cur.editable) return;
+    clearTimeout(timer);
+    if (saving) { pending = true; return saving; }
+    if (!dirty && cur.id) return;
+    saving = (async function () {
+      do {
+        pending = false; dirty = false; setSaveState('儲存中…');
+        var r;
+        try { r = await api('/teacher/proposal', { id: cur.id, data: cur.data, lessons: cur.lessons }); }
+        catch (e) { dirty = true; setSaveState('儲存失敗（網路問題），會再試一次'); break; }
+        if (r.j.ok) {
+          cur.id = r.j.id; cur.savedAt = r.j.savedAt; cur.problems = r.j.problems || [];
+          $('editTitle').textContent = '提案 ' + cur.id;
+          setSaveState('已儲存 ' + fmtTime(r.j.savedAt)); showHints();
+          if (step === 5) renderStep();
+        } else {
+          dirty = true;
+          setSaveState('儲存失敗');
+          setMsg($('editMsg'), errText(r.j, r.status), 'err');
+          if (r.j.error === 'locked' || r.j.error === 'closed') {
+            cur.editable = false; cur.lockReason = r.j.reason || ''; dirty = false;
+            show($('lockBox'), true); $('lockBox').textContent = '這份提案目前不能修改：' + (cur.lockReason || ''); renderSteps(); renderStep();
+          }
+          break;
+        }
+      } while (pending);
+    })();
+    try { await saving; } finally { saving = null; }
+  }
+
+  // 規則類的提醒（格式、人數範圍）即時顯示在欄位下方；「尚未填寫」只在第 5 步彙整
+  function hintsFor(key) {
+    return (cur.problems || []).filter(function (p) { return p.field === key && !/尚未填寫/.test(p.msg); }).map(function (p) { return p.msg; }).join('；');
+  }
+  function showHints() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-hint]'), function (el) { el.textContent = hintsFor(el.getAttribute('data-hint')); });
+  }
+  function ph(key) { return h('div', { class: 'perr', 'data-hint': key, text: hintsFor(key) }); }
+
+  function bindText(el, key) {
+    el.value = cur.data[key] == null ? '' : cur.data[key];
+    el.disabled = !cur.editable;
+    el.oninput = function () { cur.data[key] = el.value; touch(); };
+    return el;
+  }
+  function bindNum(el, key) {
+    el.value = cur.data[key] === '' || cur.data[key] == null ? '' : cur.data[key];
+    el.disabled = !cur.editable;
+    el.oninput = function () { cur.data[key] = el.value === '' ? '' : Number(el.value); touch(); };
+    return el;
+  }
+  function counter(el, max) {
+    var c = h('div', { class: 'help', text: '' });
+    function upd() { c.textContent = el.value.length + ' / ' + max + ' 字'; }
+    el.addEventListener('input', upd); upd(); return c;
+  }
+  function field(label, input, helpText, key, withCounter) {
+    return h('div', null,
+      h('label', { class: 'f', text: label }), input,
+      helpText ? h('div', { class: 'help', text: helpText }) : null,
+      withCounter ? counter(input, withCounter) : null,
+      key ? ph(key) : null);
+  }
+  function typeRule() { return info.rules.filter(function (r) { return r.type === cur.data.type; })[0]; }
+
+  function renderStep() {
+    var box = $('stepBody'); box.textContent = '';
+    var d = cur.data;
+    if (step === 1) {
+      var sel = h('select');
+      info.rules.forEach(function (r) { sel.appendChild(h('option', { value: r.type, text: r.type })); });
+      bindText(sel, 'type');
+      sel.addEventListener('change', function () { renderStep(); });
+      box.appendChild(field('社團名稱', bindText(h('input', { type: 'text', maxlength: 30 }), 'name'), '', 'name'));
+      box.appendChild(field('社團類別', sel, '樂器類社團的收費與人數規定與一般社團不同。', 'type'));
+      box.appendChild(field('指導教師姓名', bindText(h('input', { type: 'text', maxlength: 20 }), 'teacher'), '', 'teacher'));
+      box.appendChild(field('聯絡電話', bindText(h('input', { type: 'tel', maxlength: 20, inputmode: 'tel' }), 'phone'), '', 'phone'));
+      box.appendChild(h('label', { class: 'f', text: 'Email（已驗證，不能修改）' }));
+      box.appendChild(h('input', { type: 'email', value: email, disabled: true }));
+    } else if (step === 2) {
+      box.appendChild(field('講師學歷', bindText(h('textarea', { maxlength: 500 }), 'education'), '例如：○○大學○○系畢業。', 'education', 500));
+      box.appendChild(field('講師經歷', bindText(h('textarea', { maxlength: 500 }), 'experience'), '例如：××國小社團指導教師、曾獲○○競賽獎項。', 'experience', 500));
+      box.appendChild(field('課程簡介', bindText(h('textarea', { maxlength: 1000, style: 'min-height:140px' }), 'intro'), '', 'intro', 1000));
+    } else if (step === 3) {
+      var rule = typeRule();
+      var grades = h('div', { class: 'grades' });
+      for (var g = 1; g <= 6; g++) (function (g) {
+        var cb = h('input', { type: 'checkbox', disabled: !cur.editable });
+        cb.checked = d.grades.indexOf(g) >= 0;
+        cb.onchange = function () {
+          var i = cur.data.grades.indexOf(g);
+          if (cb.checked && i < 0) cur.data.grades.push(g);
+          if (!cb.checked && i >= 0) cur.data.grades.splice(i, 1);
+          cur.data.grades.sort(); touch();
+        };
+        grades.appendChild(h('label', null, cb, ' ' + GRADE_NAME[g] + '年級'));
+      })(g);
+      box.appendChild(h('label', { class: 'f', text: '招收年級（可複選）' })); box.appendChild(grades); box.appendChild(ph('grades'));
+
+      var range = rule ? '「' + rule.type + '」類別：下限不得低於 ' + rule.minN + ' 人，上限不得超過 ' + rule.maxN + ' 人。學生費用 ' + rule.fee.toLocaleString() + ' 元／人，由學校統一收取。' : '';
+      var nums = h('div', { class: 'row' },
+        h('div', null, h('label', { class: 'f', text: '招生人數下限' }), bindNum(h('input', { type: 'number', min: 0, max: 999, inputmode: 'numeric' }), 'minN'), ph('minN')),
+        h('div', null, h('label', { class: 'f', text: '招生人數上限' }), bindNum(h('input', { type: 'number', min: 0, max: 999, inputmode: 'numeric' }), 'maxN'), ph('maxN')));
+      box.appendChild(nums);
+      box.appendChild(h('div', { class: 'help', text: range }));
+
+      var ac = h('input', { type: 'checkbox', disabled: !cur.editable });
+      ac.checked = !!d.assistant;
+      ac.onchange = function () { cur.data.assistant = ac.checked; touch(); };
+      var at = rule && rule.assistantAt != null ? rule.assistantAt : null;
+      box.appendChild(h('div', { style: 'margin-top:10px' }, h('label', null, ac, ' 同意聘請助教')));
+      box.appendChild(h('div', { class: 'help', text: at != null ? '招生上限達 ' + at + ' 人時需要聘請助教，助教鐘點費由學校依規定統一處理。' : '' }));
+      box.appendChild(ph('assistant'));
+
+      box.appendChild(field('額外費用（元）', bindNum(h('input', { type: 'number', min: 0, max: 100000, inputmode: 'numeric' }), 'extraFee'), '除學費外，額外收取的費用，例如材料費。沒有請填 0。', 'extraFee'));
+      box.appendChild(field('學生需自備用品或其他備註事項', bindText(h('textarea', { maxlength: 300 }), 'supplies'), '沒有請填「無」。', 'supplies', 300));
+    } else if (step === 4) {
+      box.appendChild(h('div', { class: 'help', text: '上課日期由學校統一訂定，您只需要填寫每堂課的內容。' }));
+      var n = 0;
+      info.lessons.forEach(function (l) {
+        if (l.pause) {
+          box.appendChild(h('div', { class: 'lesson-row pause' }, h('div', { class: 'd', text: mdw(l.date) }), h('div', { text: '暫停：' + (l.reason || '本日不上課') })));
+          return;
+        }
+        var idx = n++;
+        var ta = h('textarea', { maxlength: 300, disabled: !cur.editable });
+        ta.value = cur.lessons[idx] || '';
+        ta.oninput = function () { cur.lessons[idx] = ta.value; touch(); };
+        var early = l.earlyGrades ? h('div', { class: 'help', text: l.earlyGrades.split(',').map(function (x) { return GRADE_NAME[Number(x)] || x; }).join('、') + '年級社團到這一堂為最後一次上課，請規劃在這堂也能完成的內容。' }) : null;
+        box.appendChild(h('div', { class: 'lesson-row' }, h('div', { class: 'd' }, h('b', { text: '第 ' + l.no + ' 堂' }), h('div', { text: mdw(l.date) })), h('div', null, ta, early)));
+      });
+    } else {
+      renderCheck(box);
+    }
+  }
+
+  function renderCheck(box) {
+    var ps = cur.problems || [];
+    if (!cur.id) {
+      box.appendChild(h('p', { text: '尚未儲存任何內容。' })); return;
+    }
+    if (ps.length === 0) {
+      box.appendChild(h('div', { class: 'banner' }, '目前填寫的內容都符合規定。'));
+    } else {
+      var ul = h('ul', { class: 'todo' });
+      ps.forEach(function (p) { ul.appendChild(h('li', { text: p.msg })); });
+      box.appendChild(h('div', { class: 'banner warn' }, h('b', { text: '還需要處理 ' + ps.length + ' 項：' }), ul));
+    }
+    var d = cur.data, rule = typeRule();
+    var rows = [
+      ['社團名稱', d.name], ['社團類別', d.type], ['指導教師', d.teacher], ['聯絡電話', d.phone], ['Email', email],
+      ['學歷', d.education], ['經歷', d.experience], ['課程簡介', d.intro],
+      ['招收年級', d.grades.map(function (g) { return GRADE_NAME[g]; }).join('、') + (d.grades.length ? '年級' : '')],
+      ['招生人數', (d.minN === '' ? '—' : d.minN) + ' ～ ' + (d.maxN === '' ? '—' : d.maxN) + ' 人' + (d.assistant ? '（聘請助教）' : '')],
+      ['額外費用', d.extraFee === '' ? '—' : d.extraFee + ' 元'], ['自備用品', d.supplies]
+    ];
+    var dl = h('dl', { class: 'sum' });
+    rows.forEach(function (r) { dl.appendChild(h('dt', { text: r[0] })); dl.appendChild(h('dd', { text: r[1] || '—' })); });
+    box.appendChild(h('h2', { text: '內容總覽', style: 'margin-top:16px' }));
+    box.appendChild(dl);
+    box.appendChild(h('h2', { text: '課程進度', style: 'margin-top:16px' }));
+    var n = 0, lt = h('dl', { class: 'sum' });
+    info.lessons.forEach(function (l) {
+      if (l.pause) { lt.appendChild(h('dt', { text: mdw(l.date) })); lt.appendChild(h('dd', { text: '暫停：' + (l.reason || '') })); return; }
+      lt.appendChild(h('dt', { text: '第 ' + l.no + ' 堂　' + mdw(l.date) })); lt.appendChild(h('dd', { text: cur.lessons[n++] || '—' }));
+    });
+    box.appendChild(lt);
+    box.appendChild(h('p', { class: 'help', style: 'margin-top:16px', text: '附件上傳、手寫簽名與正式送出，會在下一階段開放。目前填寫的內容會自動儲存成草稿。' }));
+    box.appendChild(h('button', { disabled: true, text: '附件、簽名與送出（尚未開放）' }));
+  }
+
+  if (token) enter();
+})();
+</script>
+</body>
+</html>
