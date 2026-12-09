@@ -34,6 +34,15 @@
   .chip.draft { color:var(--warn); } .chip.ok { color:var(--accent); } .chip.bad { color:var(--err); }
   .scroll { overflow-x:auto; }
   table { border-collapse:collapse; width:100%; } th, td { text-align:left; padding:8px 8px; border-bottom:1px solid var(--line); vertical-align:top; font-size:.95rem; }
+  .savebar { position:fixed; left:0; right:0; bottom:0; z-index:10; display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:wrap;
+    padding:10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); background:var(--card); border-top:1px solid var(--line); box-shadow:0 -2px 10px rgba(0,0,0,.08); font-size:.95rem; text-align:center; }
+  .savebar.saving { background:var(--soft); } .savebar.saved { color:var(--accent); } .savebar.error { color:var(--err); } .savebar.dirty { color:var(--warn); }
+  .spin { flex:none; width:16px; height:16px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration:3s; } }
+  .fee-row { display:grid; grid-template-columns: 1fr 7.5rem auto; gap:8px; margin:6px 0; align-items:center; }
+  .fee-head { font-size:.88rem; color:var(--muted); margin-bottom:0; }
+  .fee-head > div { text-align:left; }
   .steps { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
   .steps button { background:transparent; color:var(--fg); border:1px solid var(--line); padding:6px 12px; font-size:.92rem; }
   .steps button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
@@ -89,10 +98,11 @@
         <button id="btnToList" class="ghost small">← 回我的提案</button>
       </div>
       <div id="lockBox" class="banner warn hidden" style="margin-top:10px"></div>
+      <p class="help" style="margin:10px 0 0">您輸入的內容會自動儲存成草稿，不需要一直按「儲存草稿」。儲存時畫面下方會顯示進度，系統回應約需 2～5 秒，請耐心等候。</p>
       <div class="steps" id="steps" style="margin-top:12px"></div>
       <div id="stepBody"></div>
       <div class="footer">
-        <span class="save" id="saveState"></span>
+        <span></span>
         <span>
           <button id="btnPrev" class="ghost">上一步</button>
           <button id="btnSave" class="ghost">儲存草稿</button>
@@ -103,6 +113,12 @@
     </section>
   </div>
 </main>
+
+<div id="saveBar" class="savebar hidden" role="status" aria-live="polite">
+  <span class="spin hidden" id="spin" aria-hidden="true"></span>
+  <span id="saveState"></span>
+  <button id="btnRetry" class="small hidden">重新儲存</button>
+</div>
 
 <script src="config.js"></script>
 <script>
@@ -165,10 +181,15 @@
     return t;
   }
 
-  async function api(path, body) {
+  async function api(path, body, timeoutMs) {
     var headers = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
-    var res = await fetch(API + path, { method: body !== undefined ? 'POST' : 'GET', headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    var ctl = new AbortController();
+    var to = setTimeout(function () { ctl.abort(); }, timeoutMs || 60000);
+    var res;
+    try {
+      res = await fetch(API + path, { method: body !== undefined ? 'POST' : 'GET', headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: ctl.signal });
+    } finally { clearTimeout(to); }
     var j = {};
     try { j = await res.json(); } catch (e) {}
     if (res.status === 401 && token) { logout('登入已失效，請重新登入。'); }
@@ -204,7 +225,7 @@
   function logout(msg) {
     token = ''; email = ''; cur = null; info = null; dirty = false;
     try { sessionStorage.removeItem('tok'); } catch (e) {}
-    show($('vApp'), false); show($('vLogin'), true); step1();
+    show($('vApp'), false); show($('saveBar'), false); show($('vLogin'), true); step1();
     setMsg($('loginMsg'), msg || '');
   }
   $('btnLogout').onclick = async function () {
@@ -250,7 +271,7 @@
     return h('span', { class: 'chip ' + cls, text: s });
   }
   async function showList() {
-    cur = null; dirty = false;
+    cur = null; dirty = false; show($('saveBar'), false);
     show($('vEdit'), false); show($('vList'), true);
     setMsg($('listMsg'), '');
     $('btnNew').disabled = !(info && info.period.phase === 'open');
@@ -276,7 +297,7 @@
   $('btnNew').onclick = function () {
     cur = {
       id: '', status: '草稿', editable: true, lockReason: '', problems: [], savedAt: null,
-      data: { name: '', type: info.rules.length ? info.rules[0].type : '', teacher: '', phone: '', education: '', experience: '', intro: '', grades: [], minN: '', maxN: '', assistant: false, extraFee: '', supplies: '' },
+      data: { name: '', type: info.rules.length ? info.rules[0].type : '', teacher: '', phone: '', education: '', experience: '', intro: '', grades: [], minN: '', maxN: '', assistant: false, noExtra: false, extraFees: [{ name: '', amount: '' }], supplies: '' },
       lessons: new Array(slots()).fill('')
     };
     dirty = false; openEditor();
@@ -298,7 +319,8 @@
     $('editTitle').textContent = cur.id ? ('提案 ' + cur.id) : '新增提案';
     var lb = $('lockBox'); show(lb, !cur.editable); lb.textContent = cur.editable ? '' : '這份提案目前不能修改：' + (cur.lockReason || '');
     setMsg($('editMsg'), '');
-    setSaveState(cur.savedAt ? '已儲存 ' + fmtTime(cur.savedAt) : '');
+    if (cur.editable) setSaveState(cur.savedAt ? 'saved' : '', cur.savedAt ? '✔ 已儲存（' + fmtTime(cur.savedAt) + '）' : '內容會自動儲存為草稿。');
+    else show($('saveBar'), false);
     renderSteps(); renderStep();
   }
   function renderSteps() {
@@ -311,49 +333,75 @@
     show($('btnSave'), cur.editable);
   }
   async function go(n) {
-    if (cur.editable && dirty) await save();
+    if (cur.editable && (dirty || saving)) { setSaveState('saving', '正在儲存草稿，完成後會自動換頁…'); await save(); }
     step = n; renderSteps(); renderStep(); window.scrollTo(0, 0);
   }
   $('btnPrev').onclick = function () { go(step - 1); };
   $('btnNext').onclick = function () { go(step + 1); };
   $('btnSave').onclick = async function () { await save(); };
   $('btnToList').onclick = async function () {
-    if (cur && cur.editable && dirty) await save();
+    if (cur && cur.editable && (dirty || saving)) { setSaveState('saving', '正在儲存草稿，完成後會回到清單…'); await save(); if (dirty) return; }
     await showList();
   };
-  window.addEventListener('beforeunload', function (e) { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  $('btnRetry').onclick = function () { save(true); };
+  window.addEventListener('beforeunload', function (e) { if (dirty || saving) { e.preventDefault(); e.returnValue = ''; } });
 
-  function setSaveState(t) { $('saveState').textContent = t || ''; }
+  // kind: '' 一般、dirty 有變更、saving 儲存中、saved 已儲存、error 失敗
+  var slowTimer = null;
+  function setSaveState(kind, text) {
+    var bar = $('saveBar');
+    bar.className = 'savebar' + (kind ? ' ' + kind : '');
+    show(bar, !!cur && cur.editable);
+    $('saveState').textContent = text || '';
+    show($('spin'), kind === 'saving');
+    show($('btnRetry'), kind === 'error');
+    var b = $('btnSave');
+    b.disabled = kind === 'saving'; b.textContent = kind === 'saving' ? '儲存中…' : '儲存草稿';
+  }
   function touch() {
     if (!cur || !cur.editable) return;
-    dirty = true; setSaveState('尚未儲存…');
+    dirty = true;
+    if (!saving) setSaveState('dirty', '有尚未儲存的變更，停止輸入約 1～2 秒後會自動儲存。');
     clearTimeout(timer); timer = setTimeout(save, 1500);
   }
 
-  async function save() {
+  async function save(force) {
     if (!cur || !cur.editable) return;
     clearTimeout(timer);
     if (saving) { pending = true; return saving; }
-    if (!dirty && cur.id) return;
+    if (!dirty && cur.id && !force) return;
     saving = (async function () {
       do {
-        pending = false; dirty = false; setSaveState('儲存中…');
+        pending = false; dirty = false;
+        setSaveState('saving', '正在儲存草稿… 系統回應約需 2～5 秒，請稍候，先不要關閉頁面。');
+        clearTimeout(slowTimer);
+        slowTimer = setTimeout(function () {
+          if (saving) setSaveState('saving', '仍在儲存中… 網路或系統比較慢，請再稍候，您輸入的內容還在畫面上，不會遺失。');
+        }, 6000);
         var r;
-        try { r = await api('/teacher/proposal', { id: cur.id, data: cur.data, lessons: cur.lessons }); }
-        catch (e) { dirty = true; setSaveState('儲存失敗（網路問題），會再試一次'); break; }
+        try { r = await api('/teacher/proposal', { id: cur.id, data: cur.data, lessons: cur.lessons }, 45000); }
+        catch (e) {
+          clearTimeout(slowTimer); dirty = true;
+          setSaveState('error', '儲存失敗：連線逾時或網路中斷。內容還在這個頁面上，請按「重新儲存」。');
+          break;
+        }
+        clearTimeout(slowTimer);
         if (r.j.ok) {
           cur.id = r.j.id; cur.savedAt = r.j.savedAt; cur.problems = r.j.problems || [];
           $('editTitle').textContent = '提案 ' + cur.id;
-          setSaveState('已儲存 ' + fmtTime(r.j.savedAt)); showHints();
+          setMsg($('editMsg'), '');
+          showHints();
           if (step === 5) renderStep();
+          if (!pending) setSaveState('saved', '✔ 已儲存（' + fmtTime(r.j.savedAt) + '）');
+        } else if (r.j.error === 'locked' || r.j.error === 'closed') {
+          cur.editable = false; cur.lockReason = r.j.reason || ''; dirty = false;
+          show($('lockBox'), true); $('lockBox').textContent = '這份提案目前不能修改：' + (cur.lockReason || '');
+          show($('saveBar'), false); renderSteps(); renderStep();
+          setMsg($('editMsg'), errText(r.j, r.status), 'err');
+          break;
         } else {
           dirty = true;
-          setSaveState('儲存失敗');
-          setMsg($('editMsg'), errText(r.j, r.status), 'err');
-          if (r.j.error === 'locked' || r.j.error === 'closed') {
-            cur.editable = false; cur.lockReason = r.j.reason || ''; dirty = false;
-            show($('lockBox'), true); $('lockBox').textContent = '這份提案目前不能修改：' + (cur.lockReason || ''); renderSteps(); renderStep();
-          }
+          setSaveState('error', '儲存失敗：' + errText(r.j, r.status) + ' 內容還在這個頁面上，請按「重新儲存」。');
           break;
         }
       } while (pending);
@@ -445,7 +493,7 @@
       box.appendChild(h('div', { class: 'help', text: at != null ? '招生上限達 ' + at + ' 人時需要聘請助教，助教鐘點費由學校依規定統一處理。' : '' }));
       box.appendChild(ph('assistant'));
 
-      box.appendChild(field('額外費用（元）', bindNum(h('input', { type: 'number', min: 0, max: 100000, inputmode: 'numeric' }), 'extraFee'), '除學費外，額外收取的費用，例如材料費。沒有請填 0。', 'extraFee'));
+      renderFees(box);
       box.appendChild(field('學生需自備用品或其他備註事項', bindText(h('textarea', { maxlength: 300 }), 'supplies'), '沒有請填「無」。', 'supplies', 300));
     } else if (step === 4) {
       box.appendChild(h('div', { class: 'help', text: '上課日期由學校統一訂定，您只需要填寫每堂課的內容。' }));
@@ -467,6 +515,53 @@
     }
   }
 
+  // 額外費用：可新增多筆「費用名稱＋金額」，或勾選「無額外費用」
+  function feeTotal() {
+    return cur.data.extraFees.reduce(function (t, f) { return t + (typeof f.amount === 'number' ? f.amount : 0); }, 0);
+  }
+  function renderFees(box) {
+    var d = cur.data;
+    box.appendChild(h('label', { class: 'f', text: '額外費用' }));
+    box.appendChild(h('div', { class: 'help', text: '除學費外，額外向學生收取的費用（例如材料費），請填「費用名稱」與「金額」，可新增多筆。' }));
+    var none = h('input', { type: 'checkbox', disabled: !cur.editable });
+    none.checked = !!d.noExtra;
+    none.onchange = function () {
+      cur.data.noExtra = none.checked;
+      if (!none.checked && cur.data.extraFees.length === 0) cur.data.extraFees.push({ name: '', amount: '' });
+      touch(); renderStep();
+    };
+    box.appendChild(h('div', { style: 'margin:8px 0' }, h('label', null, none, ' 無額外費用')));
+    if (!d.noExtra) {
+      if (d.extraFees.length === 0) d.extraFees.push({ name: '', amount: '' });
+      var wrap = h('div', { class: 'fees' });
+      wrap.appendChild(h('div', { class: 'fee-row fee-head' }, h('div', { text: '費用名稱' }), h('div', { text: '金額（元）' }), h('div')));
+      var totalEl = h('div', { class: 'help', 'data-total': '1', text: '' });
+      var upd = function () { totalEl.textContent = '額外費用合計：' + feeTotal().toLocaleString() + ' 元'; };
+      d.extraFees.forEach(function (f, i) {
+        var nm = h('input', { type: 'text', maxlength: 20, placeholder: '例：材料費', 'aria-label': '費用名稱 ' + (i + 1), disabled: !cur.editable });
+        nm.value = f.name || '';
+        nm.oninput = function () { f.name = nm.value; touch(); };
+        var am = h('input', { type: 'number', min: 0, max: 100000, inputmode: 'numeric', placeholder: '例：300', 'aria-label': '金額 ' + (i + 1), disabled: !cur.editable });
+        am.value = f.amount === '' || f.amount == null ? '' : f.amount;
+        am.oninput = function () { f.amount = am.value === '' ? '' : Number(am.value); upd(); touch(); };
+        var rm = h('button', { class: 'danger small', text: '刪除', 'aria-label': '刪除第 ' + (i + 1) + ' 筆費用', disabled: !cur.editable, onclick: function () { cur.data.extraFees.splice(i, 1); touch(); renderStep(); } });
+        wrap.appendChild(h('div', { class: 'fee-row' }, nm, am, rm));
+      });
+      box.appendChild(wrap);
+      if (cur.editable && d.extraFees.length < 5) {
+        box.appendChild(h('button', { class: 'ghost small', text: '＋ 新增一筆費用', onclick: function () { cur.data.extraFees.push({ name: '', amount: '' }); renderStep(); } }));
+      }
+      upd(); box.appendChild(totalEl);
+    }
+    box.appendChild(ph('extraFee'));
+  }
+  function feeSummary(d) {
+    if (d.noExtra) return '無';
+    var rows = d.extraFees.filter(function (f) { return f.name || f.amount !== ''; });
+    if (!rows.length) return '—';
+    return rows.map(function (f) { return f.name + '：' + (f.amount === '' ? '—' : f.amount) + ' 元'; }).join('\n') + '\n合計 ' + feeTotal().toLocaleString() + ' 元';
+  }
+
   function renderCheck(box) {
     var ps = cur.problems || [];
     if (!cur.id) {
@@ -485,7 +580,7 @@
       ['學歷', d.education], ['經歷', d.experience], ['課程簡介', d.intro],
       ['招收年級', d.grades.map(function (g) { return GRADE_NAME[g]; }).join('、') + (d.grades.length ? '年級' : '')],
       ['招生人數', (d.minN === '' ? '—' : d.minN) + ' ～ ' + (d.maxN === '' ? '—' : d.maxN) + ' 人' + (d.assistant ? '（聘請助教）' : '')],
-      ['額外費用', d.extraFee === '' ? '—' : d.extraFee + ' 元'], ['自備用品', d.supplies]
+      ['額外費用', feeSummary(d)], ['自備用品', d.supplies]
     ];
     var dl = h('dl', { class: 'sum' });
     rows.forEach(function (r) { dl.appendChild(h('dt', { text: r[0] })); dl.appendChild(h('dd', { text: r[1] || '—' })); });
