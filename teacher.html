@@ -43,6 +43,12 @@
   .fee-row { display:grid; grid-template-columns: 1fr 7.5rem auto; gap:8px; margin:6px 0; align-items:center; }
   .fee-head { font-size:.88rem; color:var(--muted); margin-bottom:0; }
   .fee-head > div { text-align:left; }
+  .att { border:1px solid var(--line); border-radius:10px; padding:12px; margin:10px 0; }
+  .att h3 { font-size:1rem; margin:0 0 2px; display:flex; justify-content:space-between; gap:8px; align-items:center; }
+  .att .st { font-size:.9rem; margin:6px 0; } .att .st.ok { color:var(--accent); } .att .st.err { color:var(--err); } .att .st.busy { color:var(--warn); }
+  .att input[type=file] { display:none; }
+  .att textarea { min-height:64px; margin-top:6px; }
+  canvas.sig { width:100%; height:auto; aspect-ratio:640/220; touch-action:none; border:1px dashed var(--muted); border-radius:8px; background:#fff; display:block; cursor:crosshair; }
   .steps { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
   .steps button { background:transparent; color:var(--fg); border:1px solid var(--line); padding:6px 12px; font-size:.92rem; }
   .steps button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
@@ -98,6 +104,7 @@
         <button id="btnToList" class="ghost small">← 回我的提案</button>
       </div>
       <div id="lockBox" class="banner warn hidden" style="margin-top:10px"></div>
+      <div id="infoBox" class="banner hidden" style="margin-top:10px"></div>
       <p class="help" style="margin:10px 0 0">您輸入的內容會自動儲存成草稿，不需要一直按「儲存草稿」。儲存時畫面下方會顯示進度，系統回應約需 2～5 秒，請耐心等候。</p>
       <div class="steps" id="steps" style="margin-top:12px"></div>
       <div id="stepBody"></div>
@@ -132,7 +139,17 @@
   var info = null;          // 期別、上課日、規則
   var cur = null;           // 目前編輯中的提案
   var step = 1, dirty = false, saving = null, pending = false, timer = null;
-  var STEPS = ['基本資料', '師資與簡介', '招生與費用', '課程進度', '檢查'];
+  var STEPS = ['基本資料', '師資與簡介', '招生與費用', '課程進度', '附件', '檢查、簽名與送出'];
+  var ATTS = [
+    { slot: 1, label: '身分證正面', hint: '請拍攝清楚、四角完整的照片。' },
+    { slot: 2, label: '身分證反面', hint: '請拍攝清楚、四角完整的照片。' },
+    { slot: 3, label: '最高學歷證明', hint: '畢業證書或學位證書，可用照片或 PDF。' },
+    { slot: 4, label: '查閱同意書（已簽名）', consent: true, hint: '請先下載預填好姓名與日期的同意書，列印後親筆填寫生日與身分證字號並簽名，再拍照或掃描上傳。' },
+    { slot: 5, label: '社團申請表', auto: true, hint: '送出時由系統依您填寫的內容自動產生，不需要上傳。' },
+    { slot: 6, label: '匯款帳戶封面', hint: '教師本人的存摺封面照片（公司請款請上傳與公司同名的帳戶封面）。' },
+    { slot: 7, label: '師資證明', alt: true, hint: '教練證、師資證等。沒有證照可改填文字敘述，例如「○○國小社團指導教師」。' },
+    { slot: 8, label: '專長或相關活動照片', alt: true, hint: '參賽或指導照片、研習證明等。沒有可改填文字敘述。' }
+  ];
   var GRADE_NAME = ['', '一', '二', '三', '四', '五', '六'];
 
   function h(tag, attrs) {
@@ -172,7 +189,7 @@
     too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。',
     locked: '這份提案目前不能修改。', closed: '目前不在提案期間，無法新增提案。', no_period: '目前沒有開放中的期別。',
     wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', bad_request: '輸入的資料有誤，請檢查後再試。',
-    not_found: '找不到這份提案。', forbidden: '沒有權限。', server_error: '系統暫時無法處理，請稍後再試。'
+    not_found: '找不到這份提案。', bad_file: '檔案無法使用。', too_large: '檔案太大。', incomplete: '資料還沒填完整。', attachments: '附件還不齊全。', need_name: '請先填寫指導教師姓名。', render_failed: '暫時無法產生文件，請稍後再試。', busy: '系統忙碌中，請稍後再試。', forbidden: '沒有權限。', server_error: '系統暫時無法處理，請稍後再試。'
   };
   function errText(j, status) {
     var t = ERR[j && j.error] || ('發生錯誤（' + status + '）');
@@ -181,14 +198,14 @@
     return t;
   }
 
-  async function api(path, body, timeoutMs) {
-    var headers = { 'Content-Type': 'application/json' };
+  async function api(path, body, timeoutMs, raw) {
+    var headers = { 'Content-Type': raw ? 'text/plain' : 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
     var ctl = new AbortController();
     var to = setTimeout(function () { ctl.abort(); }, timeoutMs || 60000);
     var res;
     try {
-      res = await fetch(API + path, { method: body !== undefined ? 'POST' : 'GET', headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: ctl.signal });
+      res = await fetch(API + path, { method: body !== undefined ? 'POST' : 'GET', headers: headers, body: body !== undefined ? (raw ? body : JSON.stringify(body)) : undefined, signal: ctl.signal });
     } finally { clearTimeout(to); }
     var j = {};
     try { j = await res.json(); } catch (e) {}
@@ -286,7 +303,7 @@
         actions.appendChild(document.createTextNode(' '));
         actions.appendChild(h('button', { class: 'danger small', text: '刪除', onclick: function () { delDraft(p); } }));
       }
-      tb.appendChild(h('tr', null, h('td', { text: p.id }), h('td', { text: p.name || '（未命名）' }), h('td', null, statusChip(p.status)), h('td', { text: fmtTime(p.savedAt) }), actions));
+      tb.appendChild(h('tr', null, h('td', { text: p.id }), h('td', { text: p.name || '（未命名）' }), h('td', null, statusChip(p.status), p.version ? ' 第 ' + p.version + ' 版' : ''), h('td', { text: fmtTime(p.savedAt) }), actions));
     });
   }
   async function delDraft(p) {
@@ -298,7 +315,7 @@
     cur = {
       id: '', status: '草稿', editable: true, lockReason: '', problems: [], savedAt: null,
       data: { name: '', type: info.rules.length ? info.rules[0].type : '', teacher: '', phone: '', education: '', experience: '', intro: '', grades: [], minN: '', maxN: '', assistant: false, noExtra: false, extraFees: [{ name: '', amount: '' }], supplies: '' },
-      lessons: new Array(slots()).fill('')
+      lessons: new Array(slots()).fill(''), attachments: {}, hasSignature: false, versions: [], version: 0
     };
     dirty = false; openEditor();
   };
@@ -308,7 +325,7 @@
     var p = r.j.proposal;
     var ls = (p.lessons || []).slice(0, slots());
     while (ls.length < slots()) ls.push('');
-    cur = { id: p.id, status: p.status, editable: r.j.editable, lockReason: r.j.lockReason, problems: r.j.problems || [], savedAt: p.savedAt, data: p.data, lessons: ls };
+    cur = { id: p.id, status: p.status, version: p.version || 0, editable: r.j.editable, lockReason: r.j.lockReason, problems: r.j.problems || [], savedAt: p.savedAt, data: p.data, lessons: ls, attachments: r.j.attachments || {}, hasSignature: !!r.j.hasSignature, versions: r.j.versions || [] };
     dirty = false; openEditor();
   }
 
@@ -319,9 +336,20 @@
     $('editTitle').textContent = cur.id ? ('提案 ' + cur.id) : '新增提案';
     var lb = $('lockBox'); show(lb, !cur.editable); lb.textContent = cur.editable ? '' : '這份提案目前不能修改：' + (cur.lockReason || '');
     setMsg($('editMsg'), '');
+    renderInfo();
     if (cur.editable) setSaveState(cur.savedAt ? 'saved' : '', cur.savedAt ? '✔ 已儲存（' + fmtTime(cur.savedAt) + '）' : '內容會自動儲存為草稿。');
     else show($('saveBar'), false);
     renderSteps(); renderStep();
+  }
+  function renderInfo() {
+    var b = $('infoBox');
+    if (cur.version > 0 && cur.editable) {
+      b.textContent = '這份提案已送出（第 ' + cur.version + ' 版）。修改內容或附件後，請再按一次「送出提案」，新版本才會生效。';
+      show(b, true);
+    } else if (cur.version > 0) {
+      b.textContent = '這份提案已送出（第 ' + cur.version + ' 版）。';
+      show(b, true);
+    } else show(b, false);
   }
   function renderSteps() {
     var box = $('steps'); box.textContent = '';
@@ -391,7 +419,7 @@
           $('editTitle').textContent = '提案 ' + cur.id;
           setMsg($('editMsg'), '');
           showHints();
-          if (step === 5) renderStep();
+          if (step === 6) refreshSubmit();   // 不重畫整頁，避免清掉正在簽的名
           if (!pending) setSaveState('saved', '✔ 已儲存（' + fmtTime(r.j.savedAt) + '，耗時 ' + ((performance.now() - t0) / 1000).toFixed(1) + ' 秒）');
         } else if (r.j.error === 'locked' || r.j.error === 'closed') {
           cur.editable = false; cur.lockReason = r.j.reason || ''; dirty = false;
@@ -510,6 +538,8 @@
         var early = l.earlyGrades ? h('div', { class: 'help', text: l.earlyGrades.split(',').map(function (x) { return GRADE_NAME[Number(x)] || x; }).join('、') + '年級社團到這一堂為最後一次上課，請規劃在這堂也能完成的內容。' }) : null;
         box.appendChild(h('div', { class: 'lesson-row' }, h('div', { class: 'd' }, h('b', { text: '第 ' + l.no + ' 堂' }), h('div', { text: mdw(l.date) })), h('div', null, ta, early)));
       });
+    } else if (step === 5) {
+      renderAttachments(box);
     } else {
       renderCheck(box);
     }
@@ -562,19 +592,236 @@
     return rows.map(function (f) { return f.name + '：' + (f.amount === '' ? '—' : f.amount) + ' 元'; }).join('\n') + '\n合計 ' + feeTotal().toLocaleString() + ' 元';
   }
 
+  // ───────── 附件 ─────────
+  var upQ = Promise.resolve();
+  function enqueue(fn) { var p = upQ.then(fn, fn); upQ = p.catch(function () {}); return p; }
+  function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function toBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(String(fr.result).split(',')[1] || ''); };
+      fr.onerror = function () { reject(new Error('無法讀取檔案')); };
+      fr.readAsDataURL(blob);
+    });
+  }
+  async function loadBitmap(file) {
+    if (window.createImageBitmap) { try { return await createImageBitmap(file); } catch (e) {} }
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () { resolve(img); }; img.onerror = function () { reject(new Error('這張圖片無法處理，請改用 JPG 或 PNG，或直接用相機拍攝')); };
+      img.src = url;
+    });
+  }
+  // 圖片縮小到長邊 1800 像素、轉成 JPEG，並壓到約 1.5 MB 以內
+  async function compressImage(file) {
+    var bmp = await loadBitmap(file);
+    var w0 = bmp.width || bmp.naturalWidth, h0 = bmp.height || bmp.naturalHeight;
+    var scale = Math.min(1, 1800 / Math.max(w0, h0));
+    for (var round = 0; round < 4; round++) {
+      var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w0 * scale)); c.height = Math.max(1, Math.round(h0 * scale));
+      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+      var q = 0.85;
+      for (var k = 0; k < 4; k++) {
+        var blob = await new Promise(function (r) { c.toBlob(r, 'image/jpeg', q); });
+        if (blob && blob.size <= 1.5 * 1024 * 1024) return blob;
+        q -= 0.15;
+      }
+      scale *= 0.75;
+    }
+    throw new Error('圖片太大，無法縮小到可上傳的大小');
+  }
+
+  function attStatus(slot) {
+    var a = cur.attachments[slot];
+    if (!a) return null;
+    if (a.hasFile) return '已上傳：' + a.name;
+    if (a.text) return '已填文字敘述';
+    return null;
+  }
+  function missingAtts() {
+    var miss = [];
+    ATTS.forEach(function (d) {
+      if (d.auto) return;
+      var a = cur.attachments[d.slot];
+      if (!(a && (a.hasFile || (d.alt && a.text)))) miss.push(d.label + (d.alt ? '（上傳檔案或填寫文字敘述）' : ''));
+    });
+    if (!cur.hasSignature) miss.push('手寫簽名');
+    return miss;
+  }
+
+  async function ensureId(ui) {
+    if (cur.id) return true;
+    ui.set('busy', '正在建立草稿…');
+    await save(true);
+    if (!cur.id) { ui.set('err', '請先到「基本資料」填寫內容，系統會自動建立草稿。'); return false; }
+    return true;
+  }
+
+  async function uploadFile(a, file, ui) {
+    try {
+      if (!(await ensureId(ui))) return;
+      var blob, mime;
+      if (file.type === 'application/pdf') {
+        if (file.size > 3 * 1024 * 1024) throw new Error('PDF 超過 3 MB，請改用拍照上傳，或先壓縮檔案。');
+        blob = file; mime = 'application/pdf';
+      } else if (/^image\//.test(file.type)) {
+        ui.set('busy', '正在縮小圖片…'); blob = await compressImage(file); mime = 'image/jpeg';
+      } else throw new Error('只能上傳圖片（JPG、PNG）或 PDF。');
+      var b64 = await toBase64(blob);
+      ui.set('busy', '上傳中… 約需 5～10 秒，請稍候，先不要關閉頁面。');
+      var q = '/teacher/proposal/upload?id=' + encodeURIComponent(cur.id) + '&slot=' + a.slot + '&mime=' + encodeURIComponent(mime) + '&name=' + encodeURIComponent(file.name || '');
+      var r = await api(q, b64, 60000, true);
+      if (r.j.ok) {
+        var prev = cur.attachments[a.slot] || {};
+        cur.attachments[a.slot] = { name: r.j.name, hasFile: true, text: prev.text || '', at: r.j.at };
+        ui.set('ok', '✔ 已上傳：' + r.j.name + '（' + fmtSize(r.j.size) + '）');
+      } else ui.set('err', '上傳失敗：' + errText(r.j, r.status) + ' 請重新選擇檔案。');
+    } catch (e) {
+      var net = e && (e.name === 'AbortError' || e.name === 'TypeError');
+      ui.set('err', '上傳失敗：' + (net ? '網路連線中斷或逾時，請檢查網路後重新選擇檔案。' : ((e && e.message) || '請重新選擇檔案。')));
+    }
+  }
+
+  async function downloadConsent(ui) {
+    if (!(await ensureId(ui))) return;
+    if (dirty || saving) { ui.set('busy', '正在儲存草稿…'); await save(); }
+    ui.set('busy', '正在產生同意書… 約需 5～10 秒，請稍候。');
+    try {
+      var r = await api('/teacher/proposal/consent', { id: cur.id }, 60000);
+      if (!r.j.ok) { ui.set('err', errText(r.j, r.status)); return; }
+      var bin = atob(r.j.b64), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      var link = document.createElement('a'); link.href = url; link.download = r.j.filename || '查閱同意書.pdf';
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+      ui.set('ok', '✔ 已下載「' + (r.j.filename || '查閱同意書.pdf') + '」。請列印後親筆填寫生日、身分證字號並簽名，再拍照或掃描上傳。');
+    } catch (e) { ui.set('err', '同意書暫時無法產生：' + (e && e.name === 'AbortError' ? '連線逾時。' : '請稍後再試。')); }
+  }
+
+  function renderAttachments(box) {
+    box.appendChild(h('div', { class: 'help', text: '圖片會在上傳前自動縮小；PDF 請在 3 MB 以內。每一項都要完成才能送出。' }));
+    ATTS.forEach(function (a) {
+      var st = h('div', { class: 'st', 'data-slot': a.slot });
+      var ui = { set: function (kind, text) { st.className = 'st ' + (kind || ''); st.textContent = text; } };
+      var done = attStatus(a.slot);
+      if (a.auto) ui.set('', '送出時自動產生');
+      else if (done) ui.set('ok', '✔ ' + done); else ui.set('', '尚未上傳');
+      var card = h('div', { class: 'att' }, h('h3', null, h('span', { text: a.slot + '. ' + a.label })), h('div', { class: 'help', text: a.hint }), st);
+      if (!a.auto && cur.editable) {
+        var input = h('input', { type: 'file', accept: 'image/*,application/pdf', 'data-slot': a.slot });
+        input.onchange = function () {
+          var f = input.files && input.files[0]; input.value = '';
+          if (f) { ui.set('busy', '等待上傳…'); enqueue(function () { return uploadFile(a, f, ui); }); }
+        };
+        var pick = h('button', { class: 'ghost small', text: done ? '重新選擇檔案' : '選擇檔案或拍照', onclick: function () { input.click(); } });
+        var row = h('div', { style: 'margin-top:6px;display:flex;gap:8px;flex-wrap:wrap' }, input, pick);
+        if (a.consent) row.appendChild(h('button', { class: 'small', text: '下載預填同意書（PDF）', onclick: function () { enqueue(function () { return downloadConsent(ui); }); } }));
+        card.appendChild(row);
+        if (a.alt) {
+          var ta = h('textarea', { maxlength: 300, placeholder: '沒有檔案時，可改填文字敘述' });
+          ta.value = (cur.attachments[a.slot] && cur.attachments[a.slot].text) || '';
+          var tmr = null, tst = h('div', { class: 'help', text: '' });
+          ta.oninput = function () {
+            clearTimeout(tmr); tst.textContent = '尚未儲存…';
+            tmr = setTimeout(async function () {
+              if (!(await ensureId(ui))) return;
+              var r = await api('/teacher/proposal/attachtext', { id: cur.id, slot: a.slot, text: ta.value }, 30000);
+              if (r.j.ok) {
+                var prev = cur.attachments[a.slot] || { name: '', hasFile: false };
+                cur.attachments[a.slot] = { name: prev.name, hasFile: prev.hasFile, text: r.j.text };
+                tst.textContent = '✔ 文字敘述已儲存';
+                if (!prev.hasFile) ui.set(r.j.text ? 'ok' : '', r.j.text ? '✔ 已填文字敘述' : '尚未上傳');
+              } else tst.textContent = '儲存失敗：' + errText(r.j, r.status);
+            }, 900);
+          };
+          card.appendChild(ta); card.appendChild(tst);
+        }
+      }
+      box.appendChild(card);
+    });
+  }
+
+  // ───────── 手寫簽名 ─────────
+  function renderSignature(box) {
+    var card = h('div', { class: 'att' }, h('h3', null, h('span', { text: '手寫簽名' })));
+    var st = h('div', { class: 'st', text: '' });
+    var ui = { set: function (kind, text) { st.className = 'st ' + (kind || ''); st.textContent = text; } };
+    if (cur.hasSignature) ui.set('ok', '✔ 已有簽名。如要更換，請重新簽名後按「儲存簽名」。'); else ui.set('', '請用手指或滑鼠在下方框內簽名，簽好後按「儲存簽名」。');
+    card.appendChild(st);
+    if (!cur.editable) { box.appendChild(card); return; }
+    var cv = h('canvas', { class: 'sig', width: 640, height: 220, 'aria-label': '簽名區' });
+    var g = cv.getContext('2d');
+    function clear() { g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.strokeStyle = '#111'; g.lineWidth = 4; g.lineCap = 'round'; g.lineJoin = 'round'; pts = 0; }
+    var pts = 0, drawing = false, lx = 0, ly = 0;
+    clear();
+    function pos(e) { var r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }
+    cv.addEventListener('pointerdown', function (e) { drawing = true; var p = pos(e); lx = p[0]; ly = p[1]; try { cv.setPointerCapture(e.pointerId); } catch (x) {} g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx + 0.1, ly + 0.1); g.stroke(); pts++; e.preventDefault(); });
+    cv.addEventListener('pointermove', function (e) { if (!drawing) return; var p = pos(e); g.beginPath(); g.moveTo(lx, ly); g.lineTo(p[0], p[1]); g.stroke(); lx = p[0]; ly = p[1]; pts++; e.preventDefault(); });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { cv.addEventListener(ev, function () { drawing = false; }); });
+    card.appendChild(cv);
+    var bClear = h('button', { class: 'ghost small', text: '清除重寫', onclick: function () { clear(); ui.set('', '已清除，請重新簽名。'); } });
+    var bSave = h('button', { class: 'small', text: '儲存簽名' });
+    bSave.onclick = async function () {
+      if (pts < 15) { ui.set('err', '請先在框內簽名。'); return; }
+      bSave.disabled = true;
+      try {
+        if (!(await ensureId(ui))) return;
+        ui.set('busy', '正在儲存簽名…');
+        var r = await api('/teacher/proposal/sign', { id: cur.id, png: cv.toDataURL('image/png').split(',')[1] }, 45000);
+        if (r.j.ok) { cur.hasSignature = true; ui.set('ok', '✔ 簽名已儲存。'); refreshSubmit(); }
+        else ui.set('err', '儲存失敗：' + errText(r.j, r.status));
+      } catch (e) { ui.set('err', '儲存失敗，請檢查網路後重試。'); }
+      bSave.disabled = false;
+    };
+    card.appendChild(h('div', { style: 'margin-top:8px;display:flex;gap:8px' }, bClear, bSave));
+    box.appendChild(card);
+  }
+
+  // ───────── 檢查、簽名與送出 ─────────
+  var submitUI = null;
+  function todoList() {
+    var items = (cur.problems || []).map(function (p) { return p.msg; });
+    return items.concat(missingAtts().map(function (m) { return '附件／簽名：' + m + '尚未完成'; }));
+  }
+  function refreshSubmit() {
+    if (!submitUI) return;
+    var todo = todoList();
+    submitUI.list.textContent = '';
+    if (!todo.length) { submitUI.list.appendChild(h('div', { class: 'banner' }, '所有內容、附件與簽名都完成了，可以送出。')); }
+    else {
+      var ul = h('ul', { class: 'todo' }); todo.forEach(function (m) { ul.appendChild(h('li', { text: m })); });
+      submitUI.list.appendChild(h('div', { class: 'banner warn' }, h('b', { text: '送出前還需要處理 ' + todo.length + ' 項：' }), ul));
+    }
+    submitUI.btn.disabled = todo.length > 0 || !cur.editable || submitUI.busy;
+  }
+
+  async function doSubmit() {
+    if (!confirm('確定要送出提案嗎？送出後系統會寄一份副本到您的信箱。截止前您仍可以修改並重新送出。')) return;
+    submitUI.busy = true; submitUI.btn.disabled = true;
+    setMsg($('editMsg'), '正在送出… 約需 3～10 秒，請稍候，先不要關閉頁面。', '');
+    try {
+      if (dirty || saving) await save();
+      var r = await api('/teacher/proposal/submit', { id: cur.id }, 60000);
+      if (r.j.ok) {
+        cur.status = '已送出'; cur.version = r.j.version; cur.versions.push({ version: r.j.version, submittedAt: r.j.submittedAt, status: '待處理' });
+        renderInfo();
+        setMsg($('editMsg'), '✔ 已送出（第 ' + r.j.version + ' 版）。系統正在產生申請表，確認信會在 1～2 分鐘內寄到 ' + email + '（請也檢查垃圾郵件匣）。', 'ok');
+        window.scrollTo(0, 0);
+      } else if (r.j.error === 'attachments' && r.j.missing) {
+        setMsg($('editMsg'), '無法送出，缺少：' + r.j.missing.join('、'), 'err');
+      } else if (r.j.error === 'incomplete' && r.j.problems) {
+        cur.problems = r.j.problems; setMsg($('editMsg'), '無法送出：資料還沒填完整，請看下方清單。', 'err');
+      } else setMsg($('editMsg'), '無法送出：' + errText(r.j, r.status), 'err');
+    } catch (e) { setMsg($('editMsg'), '送出時連線中斷。請先到「我的提案」確認狀態，沒有顯示「已送出」再重新送出。', 'err'); }
+    submitUI.busy = false; renderStep();
+  }
+
   function renderCheck(box) {
-    var ps = cur.problems || [];
-    if (!cur.id) {
-      box.appendChild(h('p', { text: '尚未儲存任何內容。' })); return;
-    }
-    if (ps.length === 0) {
-      box.appendChild(h('div', { class: 'banner' }, '目前填寫的內容都符合規定。'));
-    } else {
-      var ul = h('ul', { class: 'todo' });
-      ps.forEach(function (p) { ul.appendChild(h('li', { text: p.msg })); });
-      box.appendChild(h('div', { class: 'banner warn' }, h('b', { text: '還需要處理 ' + ps.length + ' 項：' }), ul));
-    }
-    var d = cur.data, rule = typeRule();
+    if (!cur.id) { box.appendChild(h('p', { text: '尚未儲存任何內容。' })); return; }
+    var listBox = h('div');
+    box.appendChild(listBox);
+    var d = cur.data;
     var rows = [
       ['社團名稱', d.name], ['社團類別', d.type], ['指導教師', d.teacher], ['聯絡電話', d.phone], ['Email', email],
       ['學歷', d.education], ['經歷', d.experience], ['課程簡介', d.intro],
@@ -593,10 +840,17 @@
       lt.appendChild(h('dt', { text: '第 ' + l.no + ' 堂　' + mdw(l.date) })); lt.appendChild(h('dd', { text: cur.lessons[n++] || '—' }));
     });
     box.appendChild(lt);
-    box.appendChild(h('div', { class: 'banner', style: 'margin-top:16px' },
-      h('b', { text: '目前可以做的：填寫並儲存草稿。' }),
-      h('div', { text: '「送出提案」需要上傳附件並手寫簽名，這個功能尚未開放，開放後會另行通知。您現在填寫的內容都已自動儲存，不會遺失，之後可以直接接著完成。' })));
-    box.appendChild(h('button', { disabled: true, text: '送出提案（尚未開放）' }));
+
+    box.appendChild(h('h2', { text: '手寫簽名', style: 'margin-top:16px' }));
+    renderSignature(box);
+    box.appendChild(h('h2', { text: '送出', style: 'margin-top:16px' }));
+    var btn = h('button', { text: cur.version > 0 ? '重新送出提案（第 ' + (cur.version + 1) + ' 版）' : '送出提案', disabled: true, onclick: doSubmit });
+    submitUI = { list: listBox, btn: btn, busy: false };
+    box.appendChild(btn);
+    if (cur.versions && cur.versions.length) {
+      box.appendChild(h('div', { class: 'help', style: 'margin-top:10px', text: '已送出的版本：' + cur.versions.map(function (v) { return '第 ' + v.version + ' 版（' + fmtTime(v.submittedAt) + '）'; }).join('、') }));
+    }
+    refreshSubmit();
   }
 
   if (token) enter();
