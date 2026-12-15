@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>社團系統後台（承辦人）</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fafaf8; --fg:#1f2328; --muted:#6b7280; --card:#fff; --line:#d8dbe0; --accent:#0b6b4f; --err:#b42318; --warn:#8a5a00; --soft:#eef6f2; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181b; --fg:#e8eaed; --muted:#9aa0a6; --card:#1f2226; --line:#383c42; --accent:#4cc79d; --err:#ff8a80; --warn:#f0b64a; --soft:#1b2a24; } }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px 14px 60px; background:var(--bg); color:var(--fg); font:15px/1.6 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; }
+  main { max-width:1040px; margin:0 auto; }
+  h1 { font-size:1.3rem; margin:0 0 6px; } h2 { font-size:1.08rem; margin:0 0 8px; } h3 { font-size:1rem; margin:14px 0 6px; }
+  .sub { color:var(--muted); margin:0 0 12px; }
+  section.card, .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label.f { display:block; font-weight:600; margin:10px 0 3px; }
+  input[type=text], input[type=email], input[type=date], input[type=datetime-local], input[type=number], select, textarea { width:100%; padding:8px 10px; font:inherit; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  textarea { min-height:80px; resize:vertical; }
+  button { padding:8px 14px; font:inherit; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  button.danger { background:transparent; color:var(--err); border:1px solid var(--err); }
+  button.small { padding:3px 9px; font-size:.88rem; }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; } .row > * { flex:1 1 150px; }
+  .row.tight > * { flex:0 0 auto; }
+  .nav { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 14px; }
+  .nav button { background:transparent; color:var(--fg); border:1px solid var(--line); } .nav button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .msg { margin:8px 0; min-height:1.3em; } .msg.err { color:var(--err); } .msg.ok { color:var(--accent); }
+  .hidden { display:none !important; } .muted { color:var(--muted); }
+  .banner { border-radius:10px; padding:9px 12px; margin:8px 0; background:var(--soft); border:1px solid var(--line); } .banner.warn { color:var(--warn); } .banner.err { color:var(--err); }
+  .chip { display:inline-block; padding:0 9px; border-radius:999px; font-size:.82rem; border:1px solid var(--line); white-space:nowrap; }
+  .chip.ok { color:var(--accent); } .chip.warn { color:var(--warn); } .chip.bad { color:var(--err); }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; } th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; font-size:.92rem; }
+  tr.click { cursor:pointer; } tr.click:hover { background:var(--soft); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; }
+  .stat { border:1px solid var(--line); border-radius:10px; padding:10px; text-align:center; cursor:pointer; background:var(--card); font:inherit; color:var(--fg); }
+  .stat b { display:block; font-size:1.6rem; }
+  dl.sum { display:grid; grid-template-columns:7.5rem 1fr; gap:4px 12px; margin:0; } dl.sum dt { color:var(--muted); } dl.sum dd { margin:0; white-space:pre-wrap; word-break:break-word; }
+  a { color:var(--accent); }
+  details { border:1px solid var(--line); border-radius:10px; padding:8px 12px; margin:10px 0; background:var(--card); } summary { cursor:pointer; font-weight:600; }
+  .ln { display:grid; grid-template-columns:9.5rem 4.8rem 1fr 9rem 4.5rem auto; gap:6px; margin:4px 0; align-items:center; }
+  .rl { display:grid; grid-template-columns:6rem 6rem 5rem 5rem 6rem 6rem auto; gap:6px; margin:4px 0; align-items:center; }
+  @media (max-width:700px) { .ln, .rl { grid-template-columns:1fr 1fr; } dl.sum { grid-template-columns:5.5rem 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>社團系統後台</h1>
+  <p class="sub" id="sub">承辦人與管理者專用。</p>
+
+  <section class="card" id="vLogin" style="max-width:420px">
+    <label class="f" for="email">Email</label>
+    <input id="email" type="email" autocomplete="email" placeholder="name@example.com">
+    <div id="codeRow" class="hidden"><label class="f" for="code">6 位數驗證碼</label><input id="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>
+    <p><button id="btnSend">寄送驗證碼</button> <button id="btnVerify" class="hidden">登入</button> <button id="btnBack" class="ghost hidden">重新輸入信箱</button></p>
+    <div id="loginMsg" class="msg" role="status"></div>
+  </section>
+
+  <div id="vApp" class="hidden">
+    <p class="sub"><b id="meEmail"></b>（<span id="meRole"></span>）　<button id="btnLogout" class="ghost small">登出</button></p>
+    <div class="nav" id="nav"></div>
+    <div id="view"></div>
+  </div>
+</main>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+  var API = (window.APP_CONFIG || {}).API_BASE || '';
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = 'tok_admin';
+  var token = ''; try { token = sessionStorage.getItem(KEY) || ''; } catch (e) {}
+  var me = null, cur = 'dash', busy = false;
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (k === 'class') el.className = v; else if (k === 'text') el.textContent = v;
+      else if (k.slice(0, 2) === 'on') el[k] = v; else if (v === true) el.setAttribute(k, '');
+      else if (v !== false && v != null) el.setAttribute(k, v);
+    });
+    (function add(list) {
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i];
+        if (c == null || c === false) continue;
+        if (Array.isArray(c)) { add(c); continue; }
+        el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      }
+    })([].slice.call(arguments, 2));
+    return el;
+  }
+  function show(el, on) { el.classList.toggle('hidden', !on); }
+  function say(el, text, kind) { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+  function link(url, text) { return url && /^https:\/\//.test(url) ? h('a', { href: url, target: '_blank', rel: 'noopener', text: text }) : h('span', { class: 'muted', text: text || '—' }); }
+  var TZ = 'Asia/Taipei';
+  function fmt(iso) { return iso ? new Date(iso).toLocaleString('zh-TW', { timeZone: TZ, hour12: false, year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'; }
+  function toLocalInput(iso) {
+    if (!iso) return '';
+    var p = new Intl.DateTimeFormat('sv-SE', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+    return p.replace(' ', 'T');
+  }
+  function fromLocalInput(v) { return v ? new Date(v + ':00+08:00').toISOString() : ''; }
+  var GN = ['', '一', '二', '三', '四', '五', '六'];
+  function gradesTxt(g) { return (g || []).map(function (x) { return GN[x]; }).join('、') + ((g || []).length ? '年級' : ''); }
+  function chip(text, cls) { return h('span', { class: 'chip ' + (cls || ''), text: text }); }
+  function statusChip(s) { return chip(s, { '草稿': 'warn', '已送出': '', '補件中': 'warn', '備審': 'ok', '核定開辦': 'ok', '不核定': 'bad', '逾期未送出': 'bad' }[s] || ''); }
+  function checkChip(c) { return chip(c, c === '已查無異常' ? 'ok' : (c === '有異常' ? 'bad' : 'warn')); }
+
+  var ERR = { too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。' };
+  function errMsg(r) { var j = r.j || {}; return j.reason || ERR[j.error] || ('發生錯誤（' + r.status + '）'); }
+
+  async function api(path, body, ms) {
+    var headers = { 'Content-Type': 'application/json' }; if (token) headers.Authorization = 'Bearer ' + token;
+    var ctl = new AbortController(), to = setTimeout(function () { ctl.abort(); }, ms || 60000), res;
+    try { res = await fetch(API + path, { method: body !== undefined ? 'POST' : 'GET', headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: ctl.signal }); }
+    finally { clearTimeout(to); }
+    var j = {}; try { j = await res.json(); } catch (e) {}
+    if ((res.status === 401 || (res.status === 403 && token)) && me) { logout('登入已失效或權限已變更，請重新登入。'); }
+    return { status: res.status, j: j };
+  }
+  function adm(action, body, ms) { return api('/admin/api/' + action, body || {}, ms); }
+
+  // ───── 登入 ─────
+  function step1() { show($('codeRow'), false); show($('btnVerify'), false); show($('btnBack'), false); show($('btnSend'), true); $('code').value = ''; }
+  $('btnSend').onclick = async function () {
+    var b = this; b.disabled = true; say($('loginMsg'), '寄送中…');
+    try {
+      var r = await api('/auth/request', { email: $('email').value, as: 'staff' });
+      if (r.j.ok) { show($('codeRow'), true); show($('btnVerify'), true); show($('btnBack'), true); show($('btnSend'), false); say($('loginMsg'), '如果這個信箱在人員名單內，驗證碼會在一分鐘內寄到。', 'ok'); }
+      else say($('loginMsg'), errMsg(r), 'err');
+    } catch (e) { say($('loginMsg'), '無法連線到系統。', 'err'); }
+    b.disabled = false;
+  };
+  $('btnBack').onclick = function () { step1(); say($('loginMsg'), ''); };
+  $('btnVerify').onclick = async function () {
+    var b = this; b.disabled = true; say($('loginMsg'), '驗證中…');
+    try {
+      var r = await api('/auth/verify', { email: $('email').value, code: $('code').value, as: 'staff' });
+      if (r.j.ok) { token = r.j.token; try { sessionStorage.setItem(KEY, token); } catch (e) {} await enter(); }
+      else say($('loginMsg'), errMsg(r), 'err');
+    } catch (e) { say($('loginMsg'), '無法連線到系統。', 'err'); }
+    b.disabled = false;
+  };
+  function logout(msg) { token = ''; me = null; try { sessionStorage.removeItem(KEY); } catch (e) {} show($('vApp'), false); show($('vLogin'), true); step1(); say($('loginMsg'), msg || ''); }
+  $('btnLogout').onclick = function () { logout(''); };
+
+  var TABS = [['dash', '儀表板'], ['list', '提案'], ['meeting', '審查會議'], ['settings', '期別設定'], ['staff', '人員'], ['log', '紀錄']];
+  async function enter() {
+    var r = await api('/me');
+    if (!r.j.ok || ['系統管理者', '代理管理員', '承辦人'].indexOf(r.j.role) < 0) { logout('請以承辦人或管理者身分登入。'); return; }
+    me = r.j; $('meEmail').textContent = me.email; $('meRole').textContent = me.role;
+    show($('vLogin'), false); show($('vApp'), true);
+    go('dash');
+  }
+  function go(name, arg) {
+    cur = name;
+    var nav = $('nav'); nav.textContent = '';
+    TABS.forEach(function (t) { nav.appendChild(h('button', { class: cur === t[0] || (cur === 'detail' && t[0] === 'list') ? 'on' : '', text: t[1], onclick: function () { go(t[0]); } })); });
+    var v = $('view'); v.textContent = '';
+    ({ dash: viewDash, list: viewList, detail: viewDetail, meeting: viewMeeting, settings: viewSettings, staff: viewStaff, log: viewLog })[name](v, arg);
+  }
+  function loading(v) { v.appendChild(h('p', { class: 'muted', text: '讀取中…' })); }
+
+  // ───── 儀表板 ─────
+  async function viewDash(v) {
+    loading(v);
+    var r = await adm('dashboard'); v.textContent = '';
+    if (!r.j.ok) { v.appendChild(h('div', { class: 'banner warn', text: errMsg(r) })); return; }
+    var d = r.j, ph = { notopen: '尚未開放', open: '提案開放中', review: '提案已截止（補件與審查中）', closed: '已全部截止' }[d.period.phase];
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: d.period.name }), h('div', { text: '目前階段：' + ph }),
+      h('div', { class: 'muted', text: '提案截止：' + fmt(d.period.deadline) + '　彙整審核截止：' + fmt(d.period.reviewDeadline) })));
+    var grid = h('div', { class: 'grid' });
+    ['草稿', '已送出', '補件中', '備審', '核定開辦', '不核定', '逾期未送出'].forEach(function (s) {
+      grid.appendChild(h('button', { class: 'stat', onclick: function () { go('list', s); } }, h('b', { text: String(d.counts[s] || 0) }), s));
+    });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '提案件數（共 ' + d.total + ' 件）' }), grid));
+    var al = h('div', { class: 'card' }, h('h2', { text: '待處理' }));
+    al.appendChild(h('div', { class: d.needCheck ? 'banner warn' : 'banner', text: d.needCheck ? d.needCheck + ' 份提案尚未登記「不適任人員查詢」為已查無異常' : '不適任人員查詢都已登記' }));
+    al.appendChild(h('div', { class: d.failedRenders ? 'banner err' : 'banner', text: d.failedRenders ? d.failedRenders + ' 份送出的提案「產生申請表或寄信」失敗（系統每 10 分鐘會自動重試，仍失敗請看「提案」詳情的錯誤）' : '送出的提案都已產生申請表並寄信' }));
+    al.appendChild(h('div', { class: 'banner', text: '今日剩餘寄信額度：' + d.mailQuota }));
+    v.appendChild(al);
+  }
+
+  // ───── 提案列表 ─────
+  async function viewList(v, filter) {
+    loading(v);
+    var r = await adm('list'); v.textContent = '';
+    if (!r.j.ok) { v.appendChild(h('div', { class: 'banner warn', text: errMsg(r) })); return; }
+    var all = r.j.proposals;
+    var sel = h('select'); sel.appendChild(h('option', { value: '', text: '全部狀態' }));
+    ['草稿', '已送出', '補件中', '備審', '核定開辦', '不核定', '逾期未送出'].forEach(function (s) { sel.appendChild(h('option', { value: s, text: s })); });
+    sel.value = filter || '';
+    var q = h('input', { type: 'text', placeholder: '搜尋編號、社團名稱、老師' });
+    var tb = h('tbody'), cnt = h('div', { class: 'muted' });
+    function draw() {
+      tb.textContent = '';
+      var key = q.value.trim().toLowerCase();
+      var rows = all.filter(function (p) { return (!sel.value || p.status === sel.value) && (!key || (p.id + p.name + p.teacher).toLowerCase().indexOf(key) >= 0); });
+      cnt.textContent = '共 ' + rows.length + ' 件';
+      rows.forEach(function (p) {
+        var st = h('td', null, statusChip(p.status), p.version ? ' v' + p.version : '', p.unsent ? h('span', { class: 'chip warn', text: '有未送出修改', style: 'margin-left:4px' }) : null);
+        tb.appendChild(h('tr', { class: 'click', onclick: function () { go('detail', p.id); } },
+          h('td', { text: p.id }), h('td', { text: p.name || '（未命名）' }), h('td', { text: p.teacher }), h('td', { text: p.type }), h('td', { text: gradesTxt(p.grades) }),
+          h('td', { text: (p.minN === '' ? '—' : p.minN) + '～' + (p.maxN === '' ? '—' : p.maxN) }), h('td', { text: String(p.feeTotal) }),
+          h('td', null, chip(p.attachmentsOk ? '齊全' : '缺件', p.attachmentsOk ? 'ok' : 'warn')), h('td', null, checkChip(p.check)), st, h('td', { text: p.submittedAt ? fmt(p.submittedAt) : '—' })));
+      });
+    }
+    sel.onchange = draw; q.oninput = draw;
+    v.appendChild(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '狀態' }), sel), h('div', null, h('label', { class: 'f', text: '搜尋' }), q)), cnt,
+      h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['編號', '社團', '老師', '類別', '年級', '人數', '費用', '附件', '不適任', '狀態', '最後送出'].map(function (t) { return h('th', { text: t }); }))), tb))));
+    draw();
+  }
+
+  // ───── 提案詳情 ─────
+  async function viewDetail(v, id) {
+    loading(v);
+    var r = await adm('get', { id: id });
+    v.textContent = '';
+    if (!r.j.ok) { v.appendChild(h('div', { class: 'banner err', text: errMsg(r) })); v.appendChild(h('button', { class: 'ghost', text: '← 回提案列表', onclick: function () { go('list'); } })); return; }
+    var d = r.j, p = d.proposal, S = d.shown || { data: p.data, lessons: p.lessons.map(function (c, i) { return { no: i + 1, date: '', content: c }; }), version: 0 }, x = S.data;
+    var msg = h('div', { class: 'msg', role: 'status' });
+    v.appendChild(h('div', { class: 'row tight' }, h('button', { class: 'ghost', text: '← 回提案列表', onclick: function () { go('list'); } }), h('h2', { text: p.id + '　' + (x.name || '') }), statusChip(p.status), p.version ? chip('v' + p.version) : null));
+    if (!d.shown) v.appendChild(h('div', { class: 'banner warn', text: '這份提案還沒有送出，以下是老師目前的草稿內容。' }));
+    if (d.unsent) v.appendChild(h('div', { class: 'banner warn', text: '老師在送出後又修改了內容，尚未重新送出。以下是「已送出的第 ' + S.version + ' 版」。' }));
+    v.appendChild(msg);
+
+    var info = [['社團類別', x.type], ['指導教師', x.teacher], ['聯絡電話', x.phone], ['Email', p.email], ['學歷', x.education], ['經歷', x.experience], ['課程簡介', x.intro], ['招收年級', gradesTxt(x.grades)],
+      ['招生人數', x.minN + ' ～ ' + x.maxN + ' 人' + (x.assistant ? '（同意聘請助教）' : '')],
+      ['額外費用', x.noExtra ? '無' : (x.extraFees || []).map(function (f) { return f.name + '：' + f.amount + ' 元'; }).join('\n') || '—'], ['自備用品', x.supplies]];
+    var dl = h('dl', { class: 'sum' }); info.forEach(function (i) { dl.appendChild(h('dt', { text: i[0] })); dl.appendChild(h('dd', { text: String(i[1] == null || i[1] === '' ? '—' : i[1]) })); });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '基本資料' }), dl));
+
+    var ld = h('dl', { class: 'sum' });
+    (S.lessons || []).forEach(function (l, i) { ld.appendChild(h('dt', { text: l.pause ? (l.date || '') : '第 ' + (l.no || i + 1) + ' 堂　' + (l.date || '') })); ld.appendChild(h('dd', { text: l.pause ? '暫停：' + l.content : (l.content || '—') })); });
+    v.appendChild(h('details', null, h('summary', { text: '課程進度' }), ld));
+
+    var al = h('div');
+    d.attachments.forEach(function (a) {
+      al.appendChild(h('div', { style: 'margin:3px 0' }, h('b', { text: a.slot === 9 ? '手寫簽名' : a.slot + '. ' + a.label + '：' }), ' ',
+        a.url ? link(a.url, a.name || '開啟') : null, a.text ? h('span', { text: '　文字敘述：' + a.text }) : null, (!a.url && !a.text) ? h('span', { class: 'muted', text: '—' }) : null));
+    });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '附件（含證件，請妥善保管）' }), al, h('div', { class: 'muted', text: '連結需用已被共用雲端硬碟資料夾的 Google 帳號開啟。' })));
+
+    var vl = h('div');
+    d.versions.forEach(function (ver) {
+      var ok = ver.status === '完成';
+      vl.appendChild(h('div', { style: 'margin:3px 0' }, h('b', { text: '第 ' + ver.version + ' 版　' }), fmt(ver.submittedAt), '　', chip(ver.status || '—', ok ? 'ok' : (ver.status === '失敗' ? 'bad' : 'warn')), '　', link(ver.pdf, '申請表 PDF'), '　', link(ver.docx, '申請表 Word'), ver.mailed ? '　已寄副本給老師' : '', ver.error ? h('div', { class: 'msg err', text: '錯誤：' + ver.error }) : null));
+    });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '送出的版本' }), d.versions.length ? vl : h('div', { class: 'muted', text: '尚未送出' })));
+
+    // 審核
+    var rv = d.review, rc = h('div', { class: 'card' }, h('h2', { text: '審核' }));
+    var selC = h('select'); ['未查', '已查無異常', '有異常'].forEach(function (c) { selC.appendChild(h('option', { value: c, text: c })); }); selC.value = rv.check;
+    var dt = h('input', { type: 'date', value: rv.checkDate || new Date().toLocaleDateString('sv-SE', { timeZone: TZ }) });
+    var bChk = h('button', { text: '登記查詢結果', onclick: async function () { var r2 = await adm('setCheck', { id: id, result: selC.value, date: dt.value }); if (r2.j.ok) go('detail', id); else say(msg, errMsg(r2), 'err'); } });
+    rc.appendChild(h('div', { class: 'muted', text: '不適任人員查詢要由訓育組在官方系統查詢，這裡只登記結果。' }));
+    rc.appendChild(h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '不適任人員查詢結果' }), selC), h('div', null, h('label', { class: 'f', text: '查詢日期' }), dt), h('div', null, bChk)));
+    if (rv.checkBy) rc.appendChild(h('div', { class: 'muted', text: '最近登記：' + rv.checkBy }));
+    if (rv.returnReason) rc.appendChild(h('div', { class: 'banner', text: '最近一次退回補件原因：' + rv.returnReason }));
+    if (rv.result) rc.appendChild(h('div', { class: 'banner', text: '會議結果：' + rv.result + (rv.meetingDate ? '（' + rv.meetingDate + '）' : '') + (rv.opinion ? '　意見：' + rv.opinion : '') }));
+    v.appendChild(rc);
+
+    var act = h('div', { class: 'card' }, h('h2', { text: '處理' }));
+    var reason = h('textarea', { placeholder: '補件原因（必填，會寄給老師）', maxlength: 500 });
+    var canReturn = p.status === '已送出' || p.status === '備審';
+    var bRet = h('button', { class: 'danger', text: '退回補件', disabled: !canReturn, onclick: async function () {
+      if (!reason.value.trim()) { say(msg, '請填寫補件原因。', 'err'); return; }
+      if (!confirm('確定退回補件嗎？系統會寄通知信給老師。')) return;
+      var r2 = await adm('returnFix', { id: id, reason: reason.value }); if (r2.j.ok) { go('detail', id); } else say(msg, errMsg(r2), 'err');
+    } });
+    act.appendChild(h('label', { class: 'f', text: '退回補件' })); act.appendChild(reason); act.appendChild(h('p', null, bRet, canReturn ? '' : '　（只有「已送出」或「備審」可以退回）'));
+    var row = h('div', { class: 'row tight' });
+    row.appendChild(h('button', { text: '列入審查會議', disabled: p.status !== '已送出', onclick: async function () { var r2 = await adm('toReview', { ids: [id] }); var it = r2.j.results && r2.j.results[0]; if (it && it.ok) go('detail', id); else say(msg, it ? (it.reason || ERR[it.error] || '無法列入') : errMsg(r2), 'err'); } }));
+    row.appendChild(h('button', { class: 'ghost', text: '撤回審查會議', disabled: p.status !== '備審', onclick: async function () { var r2 = await adm('unReview', { id: id }); if (r2.j.ok) go('detail', id); else say(msg, errMsg(r2), 'err'); } }));
+    row.appendChild(h('button', { class: 'ghost', text: '重寄目前狀態的通知信', disabled: ['補件中', '核定開辦', '不核定'].indexOf(p.status) < 0, onclick: async function () { var r2 = await adm('resend', { id: id }); say(msg, r2.j.ok ? '已重寄。' : errMsg(r2), r2.j.ok ? 'ok' : 'err'); } }));
+    act.appendChild(row);
+    v.appendChild(act);
+
+    var lg = h('div'); d.log.forEach(function (l) { lg.appendChild(h('div', { class: 'muted', text: l.at + '　' + l.who + '　' + l.action + (l.note ? '：' + l.note : '') })); });
+    v.appendChild(h('details', null, h('summary', { text: '這份提案的操作紀錄（' + d.log.length + '）' }), lg));
+  }
+
+  // ───── 審查會議 ─────
+  async function viewMeeting(v) {
+    loading(v);
+    var r = await adm('list'); v.textContent = '';
+    if (!r.j.ok) { v.appendChild(h('div', { class: 'banner warn', text: errMsg(r) })); return; }
+    var all = r.j.proposals, msg = h('div', { class: 'msg', role: 'status' }), out = h('div');
+    var ready = all.filter(function (p) { return p.status === '已送出' && p.check === '已查無異常' && p.attachmentsOk; });
+    var notReady = all.filter(function (p) { return p.status === '已送出' && !(p.check === '已查無異常' && p.attachmentsOk); });
+    var review = all.filter(function (p) { return p.status === '備審'; });
+    v.appendChild(msg);
+
+    // A. 待列入
+    var chA = {}; var ta = h('tbody');
+    ready.forEach(function (p) { var cb = h('input', { type: 'checkbox', checked: true }); chA[p.id] = cb; ta.appendChild(h('tr', null, h('td', null, cb), h('td', { text: p.id }), h('td', { text: p.name }), h('td', { text: p.teacher }))); });
+    var bA = h('button', { text: '列入審查會議', disabled: !ready.length, onclick: async function () {
+      var ids = ready.filter(function (p) { return chA[p.id].checked; }).map(function (p) { return p.id; });
+      if (!ids.length) return;
+      var r2 = await adm('toReview', { ids: ids }); var bad = (r2.j.results || []).filter(function (x) { return !x.ok; });
+      if (bad.length) alert('有 ' + bad.length + ' 件無法列入：\n' + bad.map(function (x) { return x.id + '：' + (x.reason || x.error); }).join('\n'));
+      go('meeting');
+    } });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '1. 待列入審查會議（已送出、不適任查詢無異常、附件齊全）' }), ready.length ? h('div', { class: 'scroll' }, h('table', null, ta)) : h('div', { class: 'muted', text: '目前沒有符合條件的提案。' }), h('p', null, bA)));
+    if (notReady.length) {
+      var nl = h('div'); notReady.forEach(function (p) { nl.appendChild(h('div', { class: 'muted', text: p.id + ' ' + p.name + '：' + [p.check !== '已查無異常' ? '不適任查詢「' + p.check + '」' : '', p.attachmentsOk ? '' : '附件不齊全'].filter(Boolean).join('、') })); });
+      v.appendChild(h('details', null, h('summary', { text: '還不能列入的已送出提案（' + notReady.length + '）' }), nl));
+    }
+
+    // B. 備審與結果
+    var sels = {}, notes = {}, chB = {}, tb = h('tbody');
+    review.forEach(function (p) {
+      var s = h('select'); [['', '尚未決定'], ['核定開辦', '核定開辦'], ['不核定', '不核定']].forEach(function (o) { s.appendChild(h('option', { value: o[0], text: o[1] })); });
+      var n = h('input', { type: 'text', placeholder: '意見（不核定必填）' }), cb = h('input', { type: 'checkbox', checked: true });
+      sels[p.id] = s; notes[p.id] = n; chB[p.id] = cb;
+      tb.appendChild(h('tr', null, h('td', null, cb), h('td', null, h('a', { href: '#', text: p.id, onclick: function (e) { e.preventDefault(); go('detail', p.id); } })), h('td', { text: p.name }), h('td', { text: p.teacher }), h('td', null, s), h('td', null, n)));
+    });
+    var meet = h('input', { type: 'date', value: new Date().toLocaleDateString('sv-SE', { timeZone: TZ }) });
+    var bExp = h('button', { class: 'ghost', text: '產生彙整檔（Excel＋申請表 PDF 壓縮檔）', disabled: !review.length, onclick: async function () {
+      var ids = review.filter(function (p) { return chB[p.id].checked; }).map(function (p) { return p.id; });
+      if (!ids.length) { say(msg, '請先勾選要彙整的提案。', 'err'); return; }
+      bExp.disabled = true; say(msg, '正在產生彙整檔… 約需 20～60 秒，請稍候，先不要關閉頁面。');
+      var r2 = await adm('export', { ids: ids }, 180000); bExp.disabled = false;
+      out.textContent = '';
+      if (!r2.j.ok) { say(msg, errMsg(r2), 'err'); return; }
+      say(msg, '✔ 已產生 ' + r2.j.count + ' 件的彙整檔，並存到雲端硬碟「審查會議彙整」資料夾。', 'ok');
+      var f = r2.j.files;
+      out.appendChild(h('div', { class: 'banner' }, link(f.xlsxUrl, 'Excel（.xlsx）'), '　', link(f.sheetUrl, 'Google 試算表（可編輯）'), '　', f.zipUrl ? link(f.zipUrl, '申請表 PDF 壓縮檔（.zip）') : null, '　', link(f.folderUrl, '開啟資料夾')));
+      if (r2.j.noPdf && r2.j.noPdf.length) out.appendChild(h('div', { class: 'banner warn', text: '這些提案缺少申請表 PDF（尚未產生成功）：' + r2.j.noPdf.join('、') }));
+    } });
+    var bDec = h('button', { text: '送出會議結果', disabled: !review.length, onclick: async function () {
+      var items = []; review.forEach(function (p) { if (sels[p.id].value) items.push({ id: p.id, result: sels[p.id].value, note: notes[p.id].value }); });
+      if (!items.length) { say(msg, '請先為至少一件提案選擇結果。', 'err'); return; }
+      var miss = items.filter(function (i) { return i.result === '不核定' && !i.note.trim(); });
+      if (miss.length) { say(msg, '「不核定」請填寫說明：' + miss.map(function (i) { return i.id; }).join('、'), 'err'); return; }
+      if (!meet.value) { say(msg, '請填寫會議日期。', 'err'); return; }
+      if (!confirm('確定送出 ' + items.length + ' 件的會議結果嗎？系統會寄結果通知信給各位老師，之後老師無法再修改。')) return;
+      bDec.disabled = true; say(msg, '送出中…');
+      var r2 = await adm('decide', { meetingDate: meet.value, items: items }, 120000);
+      var res = r2.j.results || [], bad = res.filter(function (x) { return !x.ok; }), mf = res.filter(function (x) { return x.mailFailed; });
+      var m = '已處理 ' + (res.length - bad.length) + ' 件。' + (bad.length ? '失敗 ' + bad.length + ' 件：' + bad.map(function (x) { return x.id + '（' + (x.reason || x.error) + '）'; }).join('、') : '') + (mf.length ? '　通知信寄送失敗：' + mf.map(function (x) { return x.id; }).join('、') + '（可到詳情頁「重寄通知」）' : '');
+      go('meeting'); setTimeout(function () { var mm = $('view').querySelector('.msg'); if (mm) say(mm, m, bad.length ? 'err' : 'ok'); }, 50);
+    } });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '2. 審查會議（備審共 ' + review.length + ' 件）' }),
+      review.length ? h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['彙整', '編號', '社團', '老師', '會議結果', '意見'].map(function (t) { return h('th', { text: t }); }))), tb)) : h('div', { class: 'muted', text: '目前沒有備審的提案。' }),
+      h('p', null, bExp), out, h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '會議日期' }), meet), h('div', null, bDec))));
+  }
+
+  // ───── 期別設定 ─────
+  async function viewSettings(v, code) {
+    loading(v);
+    var r = await adm('settingsGet', code ? { code: code } : {}); v.textContent = '';
+    if (!r.j.ok) { v.appendChild(h('div', { class: 'banner err', text: errMsg(r) })); return; }
+    var S = r.j, msg = h('div', { class: 'msg', role: 'status' });
+    v.appendChild(msg);
+    var cur2 = S.periods.filter(function (p) { return p.code === S.code; })[0] || { code: '', name: '', status: '規劃中' };
+
+    var pick = h('select'); S.periods.forEach(function (p) { pick.appendChild(h('option', { value: p.code, text: p.code + '　' + p.name + '（' + p.status + '）' })); }); pick.value = S.code;
+    pick.onchange = function () { go('settings', pick.value); };
+    var bNew = h('button', { class: 'ghost', text: '＋ 新增期別', onclick: function () { fill({ code: '', name: '', status: '規劃中' }); lessonsCard.classList.add('hidden'); say(msg, '請填寫新期別資料後按「儲存期別」，再設定上課日。'); } });
+    v.appendChild(h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '選擇期別' }), pick), h('div', { class: 'tight' }, bNew))));
+
+    var f = {};
+    function inp(key, label, type) { var e = h('input', { type: type || 'text' }); f[key] = e; return h('div', null, h('label', { class: 'f', text: label }), e); }
+    var stSel = h('select'); ['規劃中', '進行中', '已結束'].forEach(function (s) { stSel.appendChild(h('option', { value: s, text: s })); }); f.status = stSel;
+    var note = h('textarea', { placeholder: '繳費方式、地點、期限（會帶入通知信）', maxlength: 1000 }); f.payNote = note;
+    function fill(p) {
+      f.code.value = p.code || ''; f.code.disabled = !!p.code; f.name.value = p.name || ''; stSel.value = p.status || '規劃中';
+      ['openAt', 'deadline', 'reviewDeadline', 'meetingAt', 'regOpen', 'regClose', 'payOpen', 'payClose'].forEach(function (k) { f[k].value = toLocalInput(p[k]); });
+      note.value = p.payNote || '';
+    }
+    var pc = h('div', { class: 'card' }, h('h2', { text: '期別' }),
+      h('div', { class: 'row' }, inp('code', '期別代碼（例：116-1）'), inp('name', '期別名稱（例：116學年度第一學期週三社團）'), h('div', null, h('label', { class: 'f', text: '狀態（同時只能有一個「進行中」）' }), stSel)),
+      h('div', { class: 'row' }, inp('openAt', '提案開放時間', 'datetime-local'), inp('deadline', '提案截止時間', 'datetime-local'), inp('reviewDeadline', '彙整審核截止（補件到這時為止）', 'datetime-local')),
+      h('div', { class: 'row' }, inp('meetingAt', '審查會議日', 'datetime-local'), inp('regOpen', '報名開始', 'datetime-local'), inp('regClose', '報名截止', 'datetime-local')),
+      h('div', { class: 'row' }, inp('payOpen', '繳費開始', 'datetime-local'), inp('payClose', '繳費截止', 'datetime-local')),
+      h('label', { class: 'f', text: '繳費說明' }), note);
+    pc.appendChild(h('p', null, h('button', { text: '儲存期別', onclick: async function () {
+      var d = { code: f.code.value, name: f.name.value, status: stSel.value, payNote: note.value };
+      ['openAt', 'deadline', 'reviewDeadline', 'meetingAt', 'regOpen', 'regClose', 'payOpen', 'payClose'].forEach(function (k) { d[k] = fromLocalInput(f[k].value); });
+      var r2 = await adm('settingsSave', { kind: 'period', data: d });
+      if (r2.j.ok) { go('settings', d.code); setTimeout(function () { say($('view').querySelector('.msg'), '✔ 已儲存。' + (r2.j.warning ? '　' + r2.j.warning : ''), 'ok'); }, 60); } else say(msg, errMsg(r2), 'err');
+    } })));
+    v.appendChild(pc); fill(cur2);
+
+    // 上課日
+    var rows = S.lessons.map(function (l) { return { date: l.date, pause: l.pause, reason: l.reason, early: l.early }; });
+    var lessonsCard = h('div', { class: 'card' }); var lbox = h('div');
+    function drawLessons() {
+      lbox.textContent = ''; var no = 0;
+      rows.forEach(function (l, i) {
+        var d = h('input', { type: 'date', value: l.date }); d.onchange = function () { l.date = d.value; };
+        var cb = h('input', { type: 'checkbox' }); cb.checked = !!l.pause; cb.onchange = function () { l.pause = cb.checked; drawLessons(); };
+        var rs = h('input', { type: 'text', placeholder: l.pause ? '暫停原因' : '', maxlength: 60 }); rs.value = l.pause ? (l.reason || '') : ''; rs.disabled = !l.pause; rs.oninput = function () { l.reason = rs.value; };
+        var er = h('input', { type: 'text', placeholder: '提早結束年級（如 6）', maxlength: 11 }); er.value = l.pause ? '' : (l.early || ''); er.disabled = !!l.pause; er.oninput = function () { l.early = er.value; };
+        if (!l.pause) no++;
+        lbox.appendChild(h('div', { class: 'ln' }, d, h('label', null, cb, ' 暫停'), rs, l.pause ? h('span') : er, h('b', { text: l.pause ? '—' : '第 ' + no + ' 堂' }), h('button', { class: 'danger small', text: '刪除', onclick: function () { rows.splice(i, 1); drawLessons(); } })));
+      });
+    }
+    var first = h('input', { type: 'date' }), cnt = h('input', { type: 'number', min: 1, max: 40, value: 12 });
+    lessonsCard.appendChild(h('h2', { text: '上課日（' + (cur2.code || '尚未選擇期別') + '）' }));
+    lessonsCard.appendChild(h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '首週日期' }), first), h('div', null, h('label', { class: 'f', text: '堂數' }), cnt),
+      h('div', null, h('button', { class: 'ghost', text: '依首週日期自動產生（每週一次）', onclick: function () {
+        if (!first.value) { say(msg, '請先選首週日期。', 'err'); return; }
+        if (rows.length && !confirm('會取代目前所有上課日，確定嗎？')) return;
+        rows = []; var d0 = new Date(first.value + 'T00:00:00Z');
+        for (var i = 0; i < Number(cnt.value || 0); i++) { rows.push({ date: new Date(d0.getTime() + i * 7 * 86400000).toISOString().slice(0, 10), pause: false, reason: '', early: '' }); }
+        drawLessons();
+      } }))));
+    lessonsCard.appendChild(lbox);
+    lessonsCard.appendChild(h('p', null, h('button', { class: 'ghost', text: '＋ 新增一列', onclick: function () { rows.push({ date: '', pause: false, reason: '', early: '' }); drawLessons(); } }), ' ',
+      h('button', { text: '儲存上課日', onclick: async function () {
+        var r2 = await adm('settingsSave', { kind: 'lessons', code: cur2.code, lessons: rows });
+        say(msg, r2.j.ok ? '✔ 上課日已儲存，堂次已自動編號。' + (r2.j.warning ? '　' + r2.j.warning : '') : errMsg(r2), r2.j.ok ? 'ok' : 'err');
+        if (r2.j.ok) go('settings', cur2.code), setTimeout(function () { say($('view').querySelector('.msg'), '✔ 上課日已儲存，堂次已自動編號。' + (r2.j.warning ? '　' + r2.j.warning : ''), 'ok'); }, 60);
+      } })));
+    lessonsCard.appendChild(h('div', { class: 'help muted', text: '暫停日勾選「暫停」並填原因；「提早結束年級」例如 6 代表六年級到這一堂為最後一次上課。' }));
+    if (!cur2.code) lessonsCard.classList.add('hidden');
+    v.appendChild(lessonsCard); drawLessons();
+
+    // 類別規則
+    var rl = S.rules.map(function (x) { return Object.assign({}, x); }), rbox = h('div');
+    function drawRules() {
+      rbox.textContent = '';
+      rbox.appendChild(h('div', { class: 'rl muted' }, h('span', { text: '類別' }), h('span', { text: '學生費用' }), h('span', { text: '下限' }), h('span', { text: '上限' }), h('span', { text: '助教門檻' }), h('span', { text: '鐘點費佔比' }), h('span')));
+      rl.forEach(function (x, i) {
+        function num(k, ph) { var e = h('input', { type: 'number', step: k === 'ratio' ? '0.01' : '1', placeholder: ph || '' }); e.value = x[k] === '' || x[k] == null ? '' : x[k]; e.oninput = function () { x[k] = e.value === '' ? '' : Number(e.value); }; return e; }
+        var ty = h('input', { type: 'text', maxlength: 10 }); ty.value = x.type; ty.oninput = function () { x.type = ty.value; };
+        rbox.appendChild(h('div', { class: 'rl' }, ty, num('fee'), num('minN'), num('maxN'), num('assistantAt', '無'), num('ratio', '0.7'), h('button', { class: 'danger small', text: '刪除', onclick: function () { rl.splice(i, 1); drawRules(); } })));
+      });
+    }
+    v.appendChild(h('details', null, h('summary', { text: '類別規則（費用、開班與滿班人數、助教門檻）' }), rbox,
+      h('p', null, h('button', { class: 'ghost', text: '＋ 新增類別', onclick: function () { rl.push({ type: '', fee: 0, minN: 8, maxN: 25, assistantAt: '', ratio: 0.7 }); drawRules(); } }), ' ',
+        h('button', { text: '儲存類別規則', onclick: async function () { var r2 = await adm('settingsSave', { kind: 'rules', rules: rl }); say(msg, r2.j.ok ? '✔ 類別規則已儲存，老師端立即套用。' : errMsg(r2), r2.j.ok ? 'ok' : 'err'); } })))); drawRules();
+
+    // 通知文字
+    var nd = h('details', null, h('summary', { text: '通知信文字（補件、核定、不核定）' }), h('div', { class: 'muted', text: '可用的變數：{{老師}} {{社團名稱}} {{提案編號}} {{期別}} {{原因}}（補件）{{補件期限}} {{意見}}（結果）{{網址}}' }));
+    S.notices.forEach(function (n) {
+      var sj = h('input', { type: 'text', maxlength: 200 }); sj.value = n.subject; var bd = h('textarea', { maxlength: 3000, style: 'min-height:140px' }); bd.value = n.body;
+      nd.appendChild(h('h3', { text: n.code })); nd.appendChild(sj); nd.appendChild(bd);
+      nd.appendChild(h('p', null, h('button', { text: '儲存「' + n.code + '」', onclick: async function () { var r2 = await adm('settingsSave', { kind: 'notice', code: n.code, subject: sj.value, body: bd.value }); say(msg, r2.j.ok ? '✔ 已儲存。' : errMsg(r2), r2.j.ok ? 'ok' : 'err'); } })));
+    });
+    v.appendChild(nd);
+  }
+
+  // ───── 人員 ─────
+  async function viewStaff(v) {
+    loading(v);
+    var r = await api('/admin/staff'); v.textContent = '';
+    if (!r.j.ok) { v.appendChild(h('div', { class: 'banner err', text: errMsg(r) })); return; }
+    var role = r.j.me.role, msg = h('div', { class: 'msg', role: 'status' }), tb = h('tbody');
+    r.j.staff.forEach(function (s) {
+      var can = s.role !== '系統管理者' && (role === '系統管理者' || (role === '代理管理員' && s.role === '承辦人'));
+      tb.appendChild(h('tr', null, h('td', { text: s.email }), h('td', { text: s.name }), h('td', { text: s.role }), h('td', null, can ? h('button', { class: 'danger small', text: '移除', onclick: async function () {
+        if (!confirm('確定移除 ' + s.email + '？')) return; var r2 = await api('/admin/staff', { op: 'remove', email: s.email }); if (r2.j.ok) go('staff'); else say(msg, errMsg(r2), 'err'); } }) : null)));
+    });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '人員名單' }), h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['Email', '姓名', '角色', ''].map(function (t) { return h('th', { text: t }); }))), tb))));
+    if (role === '系統管理者' || role === '代理管理員') {
+      var em = h('input', { type: 'email' }), nm = h('input', { type: 'text', maxlength: 40 }), rs = h('select'); ['承辦人'].concat(role === '系統管理者' ? ['代理管理員'] : []).forEach(function (x) { rs.appendChild(h('option', { value: x, text: x })); });
+      v.appendChild(h('div', { class: 'card' }, h('h2', { text: '新增人員' }), h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: 'Email（需為 Google 帳號才能開啟雲端硬碟檔案）' }), em), h('div', null, h('label', { class: 'f', text: '姓名' }), nm), h('div', null, h('label', { class: 'f', text: '角色' }), rs)),
+        h('p', null, h('button', { text: '新增', onclick: async function () { var r2 = await api('/admin/staff', { op: 'add', email: em.value, name: nm.value, role: rs.value }); if (r2.j.ok) go('staff'); else say(msg, errMsg(r2), 'err'); } })), msg));
+    }
+  }
+
+  // ───── 紀錄 ─────
+  async function viewLog(v) {
+    loading(v);
+    var r = await adm('log'); v.textContent = '';
+    if (!r.j.ok) { v.appendChild(h('div', { class: 'banner err', text: errMsg(r) })); return; }
+    var tb = h('tbody'); r.j.rows.forEach(function (x) { tb.appendChild(h('tr', null, h('td', { text: x.at }), h('td', { text: x.who }), h('td', { text: x.action }), h('td', { text: x.target }), h('td', { text: x.note }))); });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '操作紀錄（最近 150 筆）' }), h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['時間', '操作人', '動作', '對象', '備註'].map(function (t) { return h('th', { text: t }); }))), tb))));
+  }
+
+  if (token) enter();
+})();
+</script>
+</body>
+</html>
