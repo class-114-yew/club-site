@@ -63,6 +63,7 @@
     <p class="sub"><b id="meEmail"></b>（<span id="meRole"></span>）　<button id="btnLogout" class="ghost small">登出</button></p>
     <div class="nav" id="nav"></div>
     <div id="view"></div>
+    <div id="timing" class="muted" style="margin-top:14px;font-size:12px"></div>
   </div>
 </main>
 
@@ -111,15 +112,16 @@
   function statusChip(s) { return chip(s, { '草稿': 'warn', '已送出': '', '補件中': 'warn', '備審': 'ok', '核定開辦': 'ok', '不核定': 'bad', '逾期未送出': 'bad' }[s] || ''); }
   function checkChip(c) { return chip(c, c === '已查無異常' ? 'ok' : (c === '有異常' ? 'bad' : 'warn')); }
 
-  var ERR = { too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。' };
+  var ERR = { too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。', abnormal: '不適任人員查詢結果為「有異常」，不能核定開辦。' };
   function errMsg(r) { var j = r.j || {}; return j.reason || ERR[j.error] || ('發生錯誤（' + r.status + '）'); }
 
   async function api(path, body, ms) {
-    var headers = { 'Content-Type': 'application/json' }; if (token) headers.Authorization = 'Bearer ' + token;
+    var t0 = Date.now(); var headers = { 'Content-Type': 'application/json' }; if (token) headers.Authorization = 'Bearer ' + token;
     var ctl = new AbortController(), to = setTimeout(function () { ctl.abort(); }, ms || 60000), res;
     try { res = await fetch(API + path, { method: body !== undefined ? 'POST' : 'GET', headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: ctl.signal }); }
     finally { clearTimeout(to); }
     var j = {}; try { j = await res.json(); } catch (e) {}
+    if (j && typeof j._gasMs === 'number') { var tm = document.getElementById('timing'); if (tm) tm.textContent = '上一次請求：共 ' + ((Date.now() - t0) / 1000).toFixed(1) + ' 秒（其中 Apps Script 處理 ' + (j._gasMs / 1000).toFixed(1) + ' 秒）'; }
     if ((res.status === 401 || (res.status === 403 && token)) && me) { logout('登入已失效或權限已變更，請重新登入。'); }
     return { status: res.status, j: j };
   }
@@ -271,7 +273,7 @@
     var rv = d.review, rc = h('div', { class: 'card' }, h('h2', { text: '審核' }));
     var selC = h('select'); ['未查', '已查無異常', '有異常'].forEach(function (c) { selC.appendChild(h('option', { value: c, text: c })); }); selC.value = rv.check;
     var dt = h('input', { type: 'date', value: rv.checkDate || new Date().toLocaleDateString('sv-SE', { timeZone: TZ }) });
-    var bChk = h('button', { text: '登記查詢結果', onclick: async function () { var r2 = await adm('setCheck', { id: id, result: selC.value, date: dt.value }); if (r2.j.ok) go('detail', id); else say(msg, errMsg(r2), 'err'); } });
+    var bChk = h('button', { text: '登記查詢結果', onclick: async function () { var r2 = await adm('setCheck', { id: id, result: selC.value, date: dt.value }); if (r2.j.ok) { if (r2.j.withdrawn) alert('已登記為「有異常」。這份提案原本在審查會議名單中，已自動撤回為「已送出」。'); go('detail', id); } else say(msg, errMsg(r2), 'err'); } });
     rc.appendChild(h('div', { class: 'muted', text: '不適任人員查詢要由訓育組在官方系統查詢，這裡只登記結果。' }));
     rc.appendChild(h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '不適任人員查詢結果' }), selC), h('div', null, h('label', { class: 'f', text: '查詢日期' }), dt), h('div', null, bChk)));
     if (rv.checkBy) rc.appendChild(h('div', { class: 'muted', text: '最近登記：' + rv.checkBy }));
@@ -345,6 +347,7 @@
       var f = r2.j.files;
       out.appendChild(h('div', { class: 'banner' }, link(f.xlsxUrl, 'Excel（.xlsx）'), '　', link(f.sheetUrl, 'Google 試算表（可編輯）'), '　', f.zipUrl ? link(f.zipUrl, '申請表 PDF 壓縮檔（.zip）') : null, '　', link(f.folderUrl, '開啟資料夾')));
       out.appendChild(h('div', { class: 'muted', text: '連結請用「人員名單」內的 Google 帳號開啟（瀏覽器若登入多個帳號，請切換到該帳號）。' }));
+      if (f.shareError) out.appendChild(h('div', { class: 'banner err', text: '無法自動把這些檔案共用給你的帳號，所以點開可能會要求權限。原因：' + f.shareError + '。請改請系統管理者在雲端硬碟「社團系統文件」資料夾手動共用，或確認你的信箱是 Google 帳號。' }));
       if (r2.j.noPdf && r2.j.noPdf.length) out.appendChild(h('div', { class: 'banner err', text: '這些提案缺少申請表 PDF（已自動嘗試補產生仍失敗），請到提案詳情按「重新產生申請表」：' + r2.j.noPdf.map(function (x) { return x.id + '（' + x.reason + '）'; }).join('；') }));
     } });
     var bDec = h('button', { text: '送出會議結果', disabled: !review.length, onclick: async function () {
