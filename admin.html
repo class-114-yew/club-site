@@ -32,6 +32,8 @@
   .chip.ok { color:var(--accent); } .chip.warn { color:var(--warn); } .chip.bad { color:var(--err); }
   .scroll { overflow-x:auto; }
   table { border-collapse:collapse; width:100%; } th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; font-size:.92rem; }
+  tr.flag td { background:rgba(180,35,24,.13); } tr.flag td:first-child { box-shadow:inset 5px 0 0 var(--err); }
+  .banner.err { border-color:var(--err); font-weight:600; }
   tr.click { cursor:pointer; } tr.click:hover { background:var(--soft); }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; }
   .stat { border:1px solid var(--line); border-radius:10px; padding:10px; text-align:center; cursor:pointer; background:var(--card); font:inherit; color:var(--fg); }
@@ -72,7 +74,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var KEY = 'tok_admin';
   var token = ''; try { token = sessionStorage.getItem(KEY) || ''; } catch (e) {}
-  var me = null, cur = 'dash', busy = false;
+  var me = null, cur = 'dash', busy = false, memo = {}, seq = 0;
 
   function h(tag, attrs) {
     var el = document.createElement(tag);
@@ -121,7 +123,19 @@
     if ((res.status === 401 || (res.status === 403 && token)) && me) { logout('登入已失效或權限已變更，請重新登入。'); }
     return { status: res.status, j: j };
   }
-  function adm(action, body, ms) { return api('/admin/api/' + action, body || {}, ms); }
+  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1 };
+  function adm(action, body, ms) { if (!READ_ONLY[action]) memo = {}; return api('/admin/api/' + action, body || {}, ms); }
+  // 先顯示上次的資料（立刻有畫面），同時向系統要最新的；資料沒變就不重畫
+  function swr(v, key, action, render) {
+    var my = seq, cached = memo[key], first = JSON.stringify(cached || null);
+    if (cached) { v.textContent = ''; render(cached); } else loading(v);
+    adm(action).then(function (r) {
+      if (my !== seq) return;
+      if (r.j.ok) memo[key] = r;
+      if (cached && r.j.ok && JSON.stringify(r) === first) return;
+      v.textContent = ''; render(r);
+    });
+  }
 
   // ───── 登入 ─────
   function step1() { show($('codeRow'), false); show($('btnVerify'), false); show($('btnBack'), false); show($('btnSend'), true); $('code').value = ''; }
@@ -153,10 +167,12 @@
     if (!r.j.ok || ['系統管理者', '代理管理員', '承辦人'].indexOf(r.j.role) < 0) { logout('請以承辦人或管理者身分登入。'); return; }
     me = r.j; $('meEmail').textContent = me.email; $('meRole').textContent = me.role;
     show($('vLogin'), false); show($('vApp'), true);
+    adm('dashboard').then(function (r) { if (r.j.ok) memo.dash = r; });
+    adm('list').then(function (r) { if (r.j.ok) memo.list = r; });
     go('dash');
   }
   function go(name, arg) {
-    cur = name;
+    cur = name; seq++;
     var nav = $('nav'); nav.textContent = '';
     TABS.forEach(function (t) { nav.appendChild(h('button', { class: cur === t[0] || (cur === 'detail' && t[0] === 'list') ? 'on' : '', text: t[1], onclick: function () { go(t[0]); } })); });
     var v = $('view'); v.textContent = '';
@@ -165,13 +181,13 @@
   function loading(v) { v.appendChild(h('p', { class: 'muted', text: '讀取中…' })); }
 
   // ───── 儀表板 ─────
-  async function viewDash(v) {
-    loading(v);
-    var r = await adm('dashboard'); v.textContent = '';
+  function viewDash(v) { swr(v, 'dash', 'dashboard', function (r) { drawDash(v, r); }); }
+  function drawDash(v, r) {
     if (!r.j.ok) { v.appendChild(h('div', { class: 'banner warn', text: errMsg(r) })); return; }
     var d = r.j, ph = { notopen: '尚未開放', open: '提案開放中', review: '提案已截止（補件與審查中）', closed: '已全部截止' }[d.period.phase];
     v.appendChild(h('div', { class: 'card' }, h('h2', { text: d.period.name }), h('div', { text: '目前階段：' + ph }),
       h('div', { class: 'muted', text: '提案截止：' + fmt(d.period.deadline) + '　彙整審核截止：' + fmt(d.period.reviewDeadline) })));
+    if (d.flagged) v.appendChild(h('div', { class: 'banner err', style: 'cursor:pointer', onclick: function () { go('list', '__flag'); }, text: '⚠ ' + d.flagged + ' 份提案的不適任人員查詢結果「有異常」，請優先處理（點此查看）' }));
     var grid = h('div', { class: 'grid' });
     ['草稿', '已送出', '補件中', '備審', '核定開辦', '不核定', '逾期未送出'].forEach(function (s) {
       grid.appendChild(h('button', { class: 'stat', onclick: function () { go('list', s); } }, h('b', { text: String(d.counts[s] || 0) }), s));
@@ -179,18 +195,17 @@
     v.appendChild(h('div', { class: 'card' }, h('h2', { text: '提案件數（共 ' + d.total + ' 件）' }), grid));
     var al = h('div', { class: 'card' }, h('h2', { text: '待處理' }));
     al.appendChild(h('div', { class: d.needCheck ? 'banner warn' : 'banner', text: d.needCheck ? d.needCheck + ' 份提案尚未登記「不適任人員查詢」為已查無異常' : '不適任人員查詢都已登記' }));
-    al.appendChild(h('div', { class: d.failedRenders ? 'banner err' : 'banner', text: d.failedRenders ? d.failedRenders + ' 份送出的提案「產生申請表或寄信」失敗（系統每 10 分鐘會自動重試，仍失敗請看「提案」詳情的錯誤）' : '送出的提案都已產生申請表並寄信' }));
+    al.appendChild(h('div', { class: d.failedRenders ? 'banner err' : 'banner', text: d.failedRenders ? d.failedRenders + ' 份送出的提案「產生申請表或寄信」失敗（系統每 10 分鐘會自動重試，也可到提案詳情按「重新產生申請表」）' : '送出的提案都已產生申請表並寄信' }));
     al.appendChild(h('div', { class: 'banner', text: '今日剩餘寄信額度：' + d.mailQuota }));
     v.appendChild(al);
   }
 
   // ───── 提案列表 ─────
-  async function viewList(v, filter) {
-    loading(v);
-    var r = await adm('list'); v.textContent = '';
+  function viewList(v, filter) { swr(v, 'list', 'list', function (r) { drawList(v, r, filter); }); }
+  function drawList(v, r, filter) {
     if (!r.j.ok) { v.appendChild(h('div', { class: 'banner warn', text: errMsg(r) })); return; }
     var all = r.j.proposals;
-    var sel = h('select'); sel.appendChild(h('option', { value: '', text: '全部狀態' }));
+    var sel = h('select'); sel.appendChild(h('option', { value: '', text: '全部狀態' })); sel.appendChild(h('option', { value: '__flag', text: '⚠ 不適任有異常' }));
     ['草稿', '已送出', '補件中', '備審', '核定開辦', '不核定', '逾期未送出'].forEach(function (s) { sel.appendChild(h('option', { value: s, text: s })); });
     sel.value = filter || '';
     var q = h('input', { type: 'text', placeholder: '搜尋編號、社團名稱、老師' });
@@ -198,11 +213,11 @@
     function draw() {
       tb.textContent = '';
       var key = q.value.trim().toLowerCase();
-      var rows = all.filter(function (p) { return (!sel.value || p.status === sel.value) && (!key || (p.id + p.name + p.teacher).toLowerCase().indexOf(key) >= 0); });
+      var rows = all.filter(function (p) { return (!sel.value || (sel.value === '__flag' ? p.check === '有異常' : p.status === sel.value)) && (!key || (p.id + p.name + p.teacher).toLowerCase().indexOf(key) >= 0); });
       cnt.textContent = '共 ' + rows.length + ' 件';
       rows.forEach(function (p) {
         var st = h('td', null, statusChip(p.status), p.version ? ' v' + p.version : '', p.unsent ? h('span', { class: 'chip warn', text: '有未送出修改', style: 'margin-left:4px' }) : null);
-        tb.appendChild(h('tr', { class: 'click', onclick: function () { go('detail', p.id); } },
+        tb.appendChild(h('tr', { class: 'click' + (p.check === '有異常' ? ' flag' : ''), onclick: function () { go('detail', p.id); } },
           h('td', { text: p.id }), h('td', { text: p.name || '（未命名）' }), h('td', { text: p.teacher }), h('td', { text: p.type }), h('td', { text: gradesTxt(p.grades) }),
           h('td', { text: (p.minN === '' ? '—' : p.minN) + '～' + (p.maxN === '' ? '—' : p.maxN) }), h('td', { text: String(p.feeTotal) }),
           h('td', null, chip(p.attachmentsOk ? '齊全' : '缺件', p.attachmentsOk ? 'ok' : 'warn')), h('td', null, checkChip(p.check)), st, h('td', { text: p.submittedAt ? fmt(p.submittedAt) : '—' })));
@@ -223,6 +238,7 @@
     var d = r.j, p = d.proposal, S = d.shown || { data: p.data, lessons: p.lessons.map(function (c, i) { return { no: i + 1, date: '', content: c }; }), version: 0 }, x = S.data;
     var msg = h('div', { class: 'msg', role: 'status' });
     v.appendChild(h('div', { class: 'row tight' }, h('button', { class: 'ghost', text: '← 回提案列表', onclick: function () { go('list'); } }), h('h2', { text: p.id + '　' + (x.name || '') }), statusChip(p.status), p.version ? chip('v' + p.version) : null));
+    if (d.review.check === '有異常') v.appendChild(h('div', { class: 'banner err', text: '⚠ 不適任人員查詢結果：有異常（' + (d.review.checkDate || '') + ' ' + (d.review.checkBy || '') + '）。這份提案不能列入審查會議，請依學校規定處理。' }));
     if (!d.shown) v.appendChild(h('div', { class: 'banner warn', text: '這份提案還沒有送出，以下是老師目前的草稿內容。' }));
     if (d.unsent) v.appendChild(h('div', { class: 'banner warn', text: '老師在送出後又修改了內容，尚未重新送出。以下是「已送出的第 ' + S.version + ' 版」。' }));
     v.appendChild(msg);
@@ -247,7 +263,7 @@
     var vl = h('div');
     d.versions.forEach(function (ver) {
       var ok = ver.status === '完成';
-      vl.appendChild(h('div', { style: 'margin:3px 0' }, h('b', { text: '第 ' + ver.version + ' 版　' }), fmt(ver.submittedAt), '　', chip(ver.status || '—', ok ? 'ok' : (ver.status === '失敗' ? 'bad' : 'warn')), '　', link(ver.pdf, '申請表 PDF'), '　', link(ver.docx, '申請表 Word'), ver.mailed ? '　已寄副本給老師' : '', ver.error ? h('div', { class: 'msg err', text: '錯誤：' + ver.error }) : null));
+      vl.appendChild(h('div', { style: 'margin:3px 0' }, h('b', { text: '第 ' + ver.version + ' 版　' }), fmt(ver.submittedAt), '　', chip(ver.status || '—', ok ? 'ok' : (ver.status === '失敗' ? 'bad' : 'warn')), '　', link(ver.pdf, '申請表 PDF'), '　', link(ver.docx, '申請表 Word'), ver.mailed ? '　已寄副本給老師' : '', ok ? null : h('button', { class: 'small', style: 'margin-left:8px', text: '重新產生申請表', onclick: async function () { msg.textContent = ''; say(msg, '正在重新產生申請表… 約需 10～20 秒，請稍候。'); var r3 = await adm('rerender', { id: id, version: ver.version }, 120000); if (r3.j.ok) go('detail', id); else say(msg, errMsg(r3), 'err'); } }), ver.error ? h('div', { class: 'msg err', text: '錯誤：' + ver.error }) : null));
     });
     v.appendChild(h('div', { class: 'card' }, h('h2', { text: '送出的版本' }), d.versions.length ? vl : h('div', { class: 'muted', text: '尚未送出' })));
 
@@ -284,9 +300,8 @@
   }
 
   // ───── 審查會議 ─────
-  async function viewMeeting(v) {
-    loading(v);
-    var r = await adm('list'); v.textContent = '';
+  function viewMeeting(v) { swr(v, 'list', 'list', function (r) { drawMeeting(v, r); }); }
+  function drawMeeting(v, r) {
     if (!r.j.ok) { v.appendChild(h('div', { class: 'banner warn', text: errMsg(r) })); return; }
     var all = r.j.proposals, msg = h('div', { class: 'msg', role: 'status' }), out = h('div');
     var ready = all.filter(function (p) { return p.status === '已送出' && p.check === '已查無異常' && p.attachmentsOk; });
@@ -306,8 +321,8 @@
     } });
     v.appendChild(h('div', { class: 'card' }, h('h2', { text: '1. 待列入審查會議（已送出、不適任查詢無異常、附件齊全）' }), ready.length ? h('div', { class: 'scroll' }, h('table', null, ta)) : h('div', { class: 'muted', text: '目前沒有符合條件的提案。' }), h('p', null, bA)));
     if (notReady.length) {
-      var nl = h('div'); notReady.forEach(function (p) { nl.appendChild(h('div', { class: 'muted', text: p.id + ' ' + p.name + '：' + [p.check !== '已查無異常' ? '不適任查詢「' + p.check + '」' : '', p.attachmentsOk ? '' : '附件不齊全'].filter(Boolean).join('、') })); });
-      v.appendChild(h('details', null, h('summary', { text: '還不能列入的已送出提案（' + notReady.length + '）' }), nl));
+      var nl = h('div'); notReady.sort(function (x, y) { return (y.check === '有異常') - (x.check === '有異常'); }).forEach(function (p) { nl.appendChild(h('div', { class: p.check === '有異常' ? 'banner err' : 'muted', text: (p.check === '有異常' ? '⚠ ' : '') + p.id + ' ' + p.name + '：' + [p.check !== '已查無異常' ? '不適任查詢「' + p.check + '」' : '', p.attachmentsOk ? '' : '附件不齊全'].filter(Boolean).join('、') })); });
+      v.appendChild(h('details', { open: notReady.some(function (p) { return p.check === '有異常'; }) }, h('summary', { text: '還不能列入的已送出提案（' + notReady.length + '）' }), nl));
     }
 
     // B. 備審與結果
@@ -329,7 +344,8 @@
       say(msg, '✔ 已產生 ' + r2.j.count + ' 件的彙整檔，並存到雲端硬碟「審查會議彙整」資料夾。', 'ok');
       var f = r2.j.files;
       out.appendChild(h('div', { class: 'banner' }, link(f.xlsxUrl, 'Excel（.xlsx）'), '　', link(f.sheetUrl, 'Google 試算表（可編輯）'), '　', f.zipUrl ? link(f.zipUrl, '申請表 PDF 壓縮檔（.zip）') : null, '　', link(f.folderUrl, '開啟資料夾')));
-      if (r2.j.noPdf && r2.j.noPdf.length) out.appendChild(h('div', { class: 'banner warn', text: '這些提案缺少申請表 PDF（尚未產生成功）：' + r2.j.noPdf.join('、') }));
+      out.appendChild(h('div', { class: 'muted', text: '連結請用「人員名單」內的 Google 帳號開啟（瀏覽器若登入多個帳號，請切換到該帳號）。' }));
+      if (r2.j.noPdf && r2.j.noPdf.length) out.appendChild(h('div', { class: 'banner err', text: '這些提案缺少申請表 PDF（已自動嘗試補產生仍失敗），請到提案詳情按「重新產生申請表」：' + r2.j.noPdf.map(function (x) { return x.id + '（' + x.reason + '）'; }).join('；') }));
     } });
     var bDec = h('button', { text: '送出會議結果', disabled: !review.length, onclick: async function () {
       var items = []; review.forEach(function (p) { if (sels[p.id].value) items.push({ id: p.id, result: sels[p.id].value, note: notes[p.id].value }); });
