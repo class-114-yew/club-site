@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>文昌國小週三社團｜家長登入與綁定孩子</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fafaf8; --fg:#1f2328; --muted:#6b7280; --card:#fff; --line:#d8dbe0; --accent:#0b6b4f; --err:#b42318; --warn:#8a5a00; --soft:#eef6f2; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181b; --fg:#e8eaed; --muted:#9aa0a6; --card:#1f2226; --line:#383c42; --accent:#4cc79d; --err:#ff8a80; --warn:#f0b64a; --soft:#1b2a24; } }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px 14px 60px; background:var(--bg); color:var(--fg); font:16px/1.65 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; }
+  main { max-width:560px; margin:0 auto; }
+  h1 { font-size:1.35rem; margin:.2em 0 .1em; } h2 { font-size:1.05rem; margin:.1em 0 .6em; }
+  .sub { color:var(--muted); margin:0 0 14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:12px 0; }
+  label.f { display:block; font-weight:600; margin:10px 0 4px; }
+  input, select { width:100%; padding:10px; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+  button { font:inherit; padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--line); }
+  button.small { padding:5px 10px; font-size:.9rem; } button.danger { background:transparent; color:var(--err); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  .msg { min-height:1.4em; margin-top:8px; } .msg.err { color:var(--err); } .msg.ok { color:var(--accent); }
+  .muted { color:var(--muted); font-size:.92rem; }
+  .hidden { display:none !important; }
+  .kid { display:flex; align-items:center; justify-content:space-between; gap:10px; border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:8px 0; }
+  .kid b { font-size:1.05rem; }
+  .banner { background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:10px 0; }
+  .banner.warn { color:var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <h1>週三社團｜家長登入與綁定孩子</h1>
+  <p class="sub">臺中市北屯區文昌國小。請在報名開始前，先完成 Email 驗證並綁定孩子，報名時就不用再收驗證信。</p>
+
+  <section class="card" id="vLogin">
+    <h2>1. 用 Email 登入</h2>
+    <label class="f" for="email">家長的 Email</label>
+    <input id="email" type="email" autocomplete="email" inputmode="email" placeholder="name@example.com">
+    <div id="codeRow" class="hidden"><label class="f" for="code">6 位數驗證碼（已寄到上面的信箱，10 分鐘內有效）</label><input id="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>
+    <p><button id="btnSend">寄送驗證碼</button> <button id="btnVerify" class="hidden">登入</button> <button id="btnBack" class="ghost hidden">重新輸入信箱</button></p>
+    <div id="loginMsg" class="msg" role="status"></div>
+    <p class="muted">不需要 Google 帳號，任何 Email 都可以。沒收到信請檢查垃圾郵件匣。</p>
+  </section>
+
+  <div id="vApp" class="hidden">
+    <p class="sub"><b id="meEmail"></b>　<button id="btnLogout" class="ghost small">登出</button></p>
+
+    <section class="card">
+      <h2>已綁定的孩子</h2>
+      <div id="kids"><p class="muted">讀取中…</p></div>
+    </section>
+
+    <section class="card" id="addCard">
+      <h2>2. 綁定孩子</h2>
+      <p class="muted">班級、學號、姓名三項都要和學校名冊相符。一個 Email 最多可以綁定 <span id="maxN">4</span> 位孩子（例如兄弟姊妹）。</p>
+      <label class="f" for="cls">班級</label>
+      <select id="cls"><option value="">請選擇班級</option></select>
+      <label class="f" for="sid">學號</label>
+      <input id="sid" type="text" autocomplete="off" autocapitalize="characters" placeholder="例如 1130215">
+      <label class="f" for="nm">孩子的姓名</label>
+      <input id="nm" type="text" autocomplete="off" placeholder="和學校名冊相同">
+      <p><button id="btnBind">綁定這位孩子</button></p>
+      <div id="bindMsg" class="msg" role="status"></div>
+    </section>
+
+    <div class="banner">綁定完成後，等學校公告報名時間，直接回到這個頁面就可以報名。登入狀態會保留 7 天；如果是公用電腦，請記得按「登出」。</div>
+  </div>
+</main>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+  var API = (window.APP_CONFIG || {}).API_BASE || '';
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = 'tok_parent';
+  var token = '', tokenExp = 0;
+  try { var saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved && saved.exp > Date.now()) { token = saved.token; tokenExp = saved.exp; } } catch (e) {}
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (k === 'class') el.className = v; else if (k === 'text') el.textContent = v;
+      else if (k.slice(0, 2) === 'on') el[k] = v; else if (v !== false && v != null) el.setAttribute(k, v);
+    });
+    for (var i = 2; i < arguments.length; i++) { var c = arguments[i]; if (c == null || c === false) continue; el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); }
+    return el;
+  }
+  function show(el, on) { el.classList.toggle('hidden', !on); }
+  function say(el, text, kind) { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+
+  var ERR = {
+    too_many: '操作次數太多了，請一小時後再試。',
+    busy: '今天系統寄信量已達上限，請明天再試，或洽學務處。',
+    expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。',
+    wrong: '驗證碼不正確。', none: '請先寄送驗證碼。',
+    bad_request: '資料格式不對，請檢查後再試。',
+    mismatch: '資料不符，請確認班級、學號與姓名都和學校名冊一模一樣。',
+    limit: '一個 Email 最多只能綁定 4 位孩子。',
+    student_limit: '這位孩子已經綁定了太多 Email，請洽學務處。',
+    unauthorized: '登入已失效，請重新登入。', forbidden: '這個頁面只有家長登入可以使用。',
+    server_error: '系統忙碌，請稍後再試。',
+  };
+  function errMsg(r) { var j = r.j || {}; return j.reason || ERR[j.error] || ('發生錯誤（' + r.status + '）'); }
+
+  async function api(path, body) {
+    var headers = { 'Content-Type': 'application/json' }; if (token) headers.Authorization = 'Bearer ' + token;
+    var ctl = new AbortController(), to = setTimeout(function () { ctl.abort(); }, 30000), res;
+    try { res = await fetch(API + path, { method: body !== undefined ? 'POST' : 'GET', headers: headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: ctl.signal }); }
+    catch (e) { return { status: 0, j: { error: 'server_error' } }; }
+    finally { clearTimeout(to); }
+    var j = {}; try { j = await res.json(); } catch (e) {}
+    if (res.status === 401 && token) logout('登入已失效，請重新登入。');
+    return { status: res.status, j: j };
+  }
+
+  function logout(text) {
+    token = ''; tokenExp = 0; try { localStorage.removeItem(KEY); } catch (e) {}
+    show($('vApp'), false); show($('vLogin'), true); resetLogin();
+    if (text) say($('loginMsg'), text, 'err');
+  }
+  function resetLogin() { show($('codeRow'), false); show($('btnVerify'), false); show($('btnBack'), false); show($('btnSend'), true); $('code').value = ''; }
+
+  $('btnSend').onclick = async function () {
+    var b = $('btnSend'); b.disabled = true; say($('loginMsg'), '正在寄送…');
+    var r = await api('/auth/request', { email: $('email').value, as: 'parent' });
+    b.disabled = false;
+    if (r.j.ok) { say($('loginMsg'), '已寄出驗證碼，請到信箱收信。', 'ok'); show($('codeRow'), true); show($('btnVerify'), true); show($('btnBack'), true); show($('btnSend'), false); $('code').focus(); }
+    else say($('loginMsg'), r.status === 400 ? '請輸入正確的 Email。' : errMsg(r), 'err');
+  };
+  $('btnBack').onclick = function () { resetLogin(); say($('loginMsg'), ''); };
+  $('btnVerify').onclick = async function () {
+    var b = $('btnVerify'); b.disabled = true;
+    var r = await api('/auth/verify', { email: $('email').value, code: $('code').value, as: 'parent' });
+    b.disabled = false;
+    if (!r.j.ok) { say($('loginMsg'), r.j.error === 'wrong' && r.j.left != null ? '驗證碼不正確，還可以再試 ' + r.j.left + ' 次。' : (r.status === 400 && r.j.error === 'bad_request' ? '請輸入 6 位數驗證碼。' : errMsg(r)), 'err'); return; }
+    token = r.j.token; tokenExp = r.j.exp; try { localStorage.setItem(KEY, JSON.stringify({ token: token, exp: tokenExp, email: r.j.email })); } catch (e) {}
+    say($('loginMsg'), ''); enter(r.j.email);
+  };
+  $('btnLogout').onclick = function () { logout(''); };
+
+  var classesLoaded = false;
+  async function loadClasses() {
+    if (classesLoaded) return;
+    var r = await api('/parent/classes');
+    if (!r.j.ok) return;
+    var sel = $('cls');
+    r.j.classes.forEach(function (c) { sel.appendChild(h('option', { value: c, text: c })); });
+    classesLoaded = true;
+  }
+
+  async function loadKids() {
+    var box = $('kids');
+    var r = await api('/parent/students');
+    box.textContent = '';
+    if (!r.j.ok) { box.appendChild(h('p', { class: 'msg err', text: errMsg(r) })); return; }
+    $('maxN').textContent = r.j.max || 4;
+    if (!r.j.students.length) box.appendChild(h('p', { class: 'muted', text: '還沒有綁定任何孩子。請在下方填寫資料。' }));
+    r.j.students.forEach(function (s) {
+      box.appendChild(h('div', { class: 'kid' },
+        h('div', null, h('b', { text: s.name }), h('div', { class: 'muted', text: s.cls + (s.seat ? ' ' + s.seat + ' 號' : '') + '　學號 ' + s.sid })),
+        h('button', { class: 'danger small', text: '解除綁定', onclick: async function () {
+          if (!confirm('確定要解除「' + s.name + '」的綁定嗎？')) return;
+          var r2 = await api('/parent/unbind', { sid: s.sid });
+          if (r2.j.ok) loadKids(); else say($('bindMsg'), errMsg(r2), 'err');
+        } })));
+    });
+    show($('addCard'), r.j.students.length < (r.j.max || 4));
+  }
+
+  $('btnBind').onclick = async function () {
+    var b = $('btnBind');
+    if (!$('cls').value || !$('sid').value.trim() || !$('nm').value.trim()) { say($('bindMsg'), '請選擇班級，並填寫學號與姓名。', 'err'); return; }
+    b.disabled = true; say($('bindMsg'), '比對中…');
+    var r = await api('/parent/bind', { cls: $('cls').value, sid: $('sid').value, name: $('nm').value });
+    b.disabled = false;
+    if (r.j.ok) {
+      say($('bindMsg'), r.j.already ? '這位孩子已經綁定過了。' : '✔ 已綁定：' + r.j.student.cls + ' ' + r.j.student.name, 'ok');
+      $('sid').value = ''; $('nm').value = ''; loadKids();
+    } else say($('bindMsg'), errMsg(r), 'err');
+  };
+
+  function enter(email) {
+    $('meEmail').textContent = email || '';
+    show($('vLogin'), false); show($('vApp'), true);
+    loadClasses(); loadKids();
+  }
+
+  if (token) {
+    var em = ''; try { em = (JSON.parse(localStorage.getItem(KEY) || '{}')).email || ''; } catch (e) {}
+    enter(em);
+  }
+})();
+</script>
+</body>
+</html>
