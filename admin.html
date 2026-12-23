@@ -112,8 +112,8 @@
   function statusChip(s) { return chip(s, { '草稿': 'warn', '已送出': '', '補件中': 'warn', '備審': 'ok', '核定開辦': 'ok', '不核定': 'bad', '逾期未送出': 'bad' }[s] || ''); }
   function checkChip(c) { return chip(c, c === '已查無異常' ? 'ok' : (c === '有異常' ? 'bad' : 'warn')); }
 
-  var ERR = { busy: '系統目前忙碌，請稍後再試。', too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。', abnormal: '不適任人員查詢結果為「有異常」，不能核定開辦。' };
-  function errMsg(r) { var j = r.j || {}; return j.reason || ERR[j.error] || ('發生錯誤（' + r.status + '）'); }
+  var ERR = { not_setup: '報名系統尚未設定，請先儲存並同步報名設定。', mode_locked: '報名已經開始，報名方式不能更改。', period_mismatch: '這一期已經有報名資料，不能直接換成別的期別。', full: '名額已滿。', same_club: '已經在這個社團了。', not_registered: '這位學生目前沒有報名。', no_club: '找不到這個社團。', no_period: '目前沒有「進行中」的期別。', busy: '系統目前忙碌，請稍後再試。', too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。', abnormal: '不適任人員查詢結果為「有異常」，不能核定開辦。' };
+  function errMsg(r) { var j = r.j || {}; return j.reason || ERR[j.error] || ('發生錯誤（' + r.status + (j.error ? '：' + j.error : '') + '）' + (j.error === 'unknown_action' ? '。Apps Script 還是舊版，請確認 Code.gs 已換成新內容並重新部署新版本。' : '') + (j.error === 'internal' ? '。Apps Script 執行時出錯，請到 Apps Script 的「執行作業」查看錯誤訊息。' : '')); }
 
   async function api(path, body, ms) {
     var t0 = Date.now(); var headers = { 'Content-Type': 'application/json' }; if (token) headers.Authorization = 'Bearer ' + token;
@@ -125,7 +125,7 @@
     if ((res.status === 401 || (res.status === 403 && token)) && me) { logout('登入已失效或權限已變更，請重新登入。'); }
     return { status: res.status, j: j };
   }
-  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1, rosterStats: 1, rosterPreview: 1 };
+  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1, rosterStats: 1, rosterPreview: 1, regSettingsGet: 1, regOverview: 1, regClub: 1 };
   function adm(action, body, ms) { if (!READ_ONLY[action]) memo = {}; return api('/admin/api/' + action, body || {}, ms); }
   // 先顯示上次的資料（立刻有畫面），同時向系統要最新的；資料沒變就不重畫
   function swr(v, key, action, render) {
@@ -163,7 +163,7 @@
   function logout(msg) { token = ''; me = null; try { sessionStorage.removeItem(KEY); } catch (e) {} show($('vApp'), false); show($('vLogin'), true); step1(); say($('loginMsg'), msg || ''); }
   $('btnLogout').onclick = function () { logout(''); };
 
-  var TABS = [['dash', '儀表板'], ['list', '提案'], ['meeting', '審查會議'], ['roster', '名冊與家長'], ['settings', '期別設定'], ['staff', '人員'], ['log', '紀錄']];
+  var TABS = [['dash', '儀表板'], ['list', '提案'], ['meeting', '審查會議'], ['roster', '名冊與家長'], ['reg', '報名管理'], ['settings', '期別設定'], ['staff', '人員'], ['log', '紀錄']];
   async function enter() {
     var r = await api('/me');
     if (!r.j.ok || ['系統管理者', '代理管理員', '承辦人'].indexOf(r.j.role) < 0) { logout('請以承辦人或管理者身分登入。'); return; }
@@ -178,7 +178,7 @@
     var nav = $('nav'); nav.textContent = '';
     TABS.forEach(function (t) { nav.appendChild(h('button', { class: cur === t[0] || (cur === 'detail' && t[0] === 'list') ? 'on' : '', text: t[1], onclick: function () { go(t[0]); } })); });
     var v = $('view'); v.textContent = '';
-    ({ dash: viewDash, list: viewList, detail: viewDetail, meeting: viewMeeting, roster: viewRoster, settings: viewSettings, staff: viewStaff, log: viewLog })[name](v, arg);
+    ({ dash: viewDash, list: viewList, detail: viewDetail, meeting: viewMeeting, roster: viewRoster, reg: viewReg, settings: viewSettings, staff: viewStaff, log: viewLog })[name](v, arg);
   }
   function loading(v) { v.appendChild(h('p', { class: 'muted', text: '讀取中…' })); }
 
@@ -614,6 +614,112 @@
       file, pv,
       h('p', null, h('label', { class: 'f' }, mm, ' 這份檔案裡沒有的學生，標為停用（畢業、轉出的學生就不能再綁定或報名）')),
       h('p', null, bGo), msg));
+  }
+
+  // ───── 報名管理 ─────
+  var PHASE_TEXT = { notset: '尚未設定', before: '尚未開始', open: '報名中', adjust: '調整期（只能取消、換社團、確認遞補）', closed: '已截止' };
+  var STATUS_TEXT = { C: '正取', O: '待確認', W: '候補' };
+  function toLocalInput(ms) { if (!ms) return ''; var d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); }
+  function fromLocalInput(s) { return s ? new Date(s).getTime() : null; }
+
+  async function viewReg(v, openClub) {
+    loading(v);
+    var r = await adm('regSettingsGet'); v.textContent = '';
+    if (!r.j.ok) { v.appendChild(h('div', { class: 'banner err', text: errMsg(r) })); return; }
+    var g = r.j, st = g.settings, ov = g.overview, msg = h('div', { class: 'msg', role: 'status' });
+    var locked = !!(ov && ov.locked && g.synced);
+
+    // 1. 狀態列
+    var phase = ov && g.synced ? ov.phase : 'notset';
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '報名管理：' + g.period.name }),
+      h('div', { class: 'row' }, chip(PHASE_TEXT[phase] || phase, phase === 'open' ? 'ok' : (phase === 'adjust' ? 'warn' : '')),
+        g.synced ? h('span', { class: 'muted', text: '　已報名 ' + (ov ? ov.totalRegs : 0) + ' 人　待寄通知信 ' + (ov ? ov.pendingMail : 0) + ' 封' }) : null),
+      !g.synced ? h('div', { class: 'banner warn', text: '設定與開班清單還沒有同步到報名系統，家長現在看不到報名頁面。請在下方填寫報名時程後按「儲存並同步」。' }) : null));
+
+    // 2. 時程與規則
+    var selMode = h('select', { disabled: locked }, h('option', { value: 'fcfs', text: '先到先得（額滿可候補）' }), h('option', { value: 'pref', text: '志願序＋抽籤（開發中，尚不能使用）', disabled: true }));
+    selMode.value = st.mode || 'fcfs';
+    var inOpen = h('input', { type: 'datetime-local', value: toLocalInput(st.openAt) }), inClose = h('input', { type: 'datetime-local', value: toLocalInput(st.closeAt) }), inAdj = h('input', { type: 'datetime-local', value: toLocalInput(st.adjustAt) });
+    var inWl = h('input', { type: 'number', min: 0, max: 20, value: st.wlCap }), inOh = h('input', { type: 'number', min: 1, max: 168, value: st.offerHours });
+    var bSave = h('button', { text: '儲存並同步到報名系統', onclick: async function () {
+      var s = { mode: selMode.value, openAt: fromLocalInput(inOpen.value), closeAt: fromLocalInput(inClose.value), adjustAt: fromLocalInput(inAdj.value), wlCap: Number(inWl.value), offerHours: Number(inOh.value) };
+      if (!s.openAt || !s.closeAt || !s.adjustAt) { say(msg, '請填寫三個時間。', 'err'); return; }
+      if (!confirm('確定要儲存並同步嗎？家長會立刻依照這些時間看到報名頁面。')) return;
+      bSave.disabled = true; say(msg, '儲存中…');
+      var r2 = await adm('regSettingsSave', { settings: s }, 90000); bSave.disabled = false;
+      if (!r2.j.ok) { say(msg, errMsg(r2), 'err'); return; }
+      say(msg, '✔ 已儲存並同步（' + r2.j.clubs + ' 個社團）。', 'ok'); go('reg');
+    } });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '報名時程與規則' }),
+      h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '報名方式' }), selMode), h('div', null, h('label', { class: 'f', text: '候補人數上限（每個社團）' }), inWl), h('div', null, h('label', { class: 'f', text: '遞補確認時間（小時）' }), inOh)),
+      h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '報名開始' }), inOpen), h('div', null, h('label', { class: 'f', text: '報名截止' }), inClose), h('div', null, h('label', { class: 'f', text: '調整截止（之後只有承辦人能改）' }), inAdj)),
+      h('p', { class: 'muted', text: locked ? '報名已經開始，報名方式不能再更改；時間與候補規則仍可調整。' : '報名開始後，報名方式會鎖定。報名截止到調整截止之間，家長只能取消、換社團、確認遞補，不能新增報名。' }),
+      h('p', null, bSave), msg));
+
+    // 3. 開班清單
+    var msg2 = h('div', { class: 'msg', role: 'status' });
+    var bSync = h('button', { class: 'ghost', text: '重新同步開班清單', onclick: async function () {
+      bSync.disabled = true; say(msg2, '同步中…');
+      var r2 = await adm('regSync', {}, 90000); bSync.disabled = false;
+      if (!r2.j.ok) { say(msg2, errMsg(r2), 'err'); return; }
+      say(msg2, '✔ 已同步 ' + r2.j.clubs + ' 個社團。', 'ok'); go('reg');
+    } });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '開班清單（核定開辦）' }),
+      h('p', { class: 'muted', text: '目前核定開辦 ' + g.clubs.length + ' 個社團。核定名單、人數上限有變動時，請按下方按鈕同步到報名系統。已經有人報名的社團不會被刪除。' }),
+      h('p', null, bSync), msg2));
+    if (!g.synced || !ov) return;
+
+    // 4. 報名狀況
+    var rosterBox = h('div'), tb = h('tbody');
+    ov.clubs.forEach(function (k) {
+      var flag = k.over ? chip('超額 ' + (-k.left), 'bad') : (k.freeWithWaiting ? chip('有空位且有候補', 'warn') : null);
+      tb.appendChild(h('tr', { class: 'click', onclick: function () { showClub(k); } },
+        h('td', null, k.name, k.active ? null : h('span', { class: 'muted', text: '（已停用）' })), h('td', { text: k.grades.join('、') }), h('td', { text: String(k.cap) }),
+        h('td', { text: String(k.confirmed) }), h('td', { text: String(k.offered) }), h('td', { text: String(k.waiting) }), h('td', { text: String(Math.max(0, k.left)) }), h('td', null, flag)));
+    });
+    var bBackup = h('button', { class: 'ghost', text: '備份名單到試算表', onclick: async function () {
+      bBackup.disabled = true; var r2 = await adm('regBackup', {}, 90000); bBackup.disabled = false;
+      say(msg3, r2.j.ok ? '✔ 已備份 ' + r2.j.count + ' 筆到試算表「報名名單」分頁。' : errMsg(r2), r2.j.ok ? 'ok' : 'err');
+    } });
+    var bRef = h('button', { class: 'ghost', text: '重新整理', onclick: function () { go('reg'); } });
+    var msg3 = h('div', { class: 'msg', role: 'status' });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '各社團報名狀況' }),
+      h('p', { class: 'muted', text: '點社團可以看名單、取消報名或指派學生。「待確認」是候補遞補後等家長確認的人，期間仍佔用名額。' }),
+      h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['社團', '年級', '上限', '正取', '待確認', '候補', '剩餘', ''].map(function (t) { return h('th', { text: t }); }))), tb)),
+      h('p', null, bRef, ' ', bBackup), msg3));
+    v.appendChild(rosterBox);
+
+    async function showClub(k) {
+      rosterBox.textContent = '';
+      var card = h('div', { class: 'card' }, h('h2', { text: k.name + '　名單' })), m4 = h('div', { class: 'msg', role: 'status' });
+      rosterBox.appendChild(card); card.appendChild(h('div', { class: 'muted', text: '讀取中…' }));
+      var rr = await adm('regClub', { club: k.id });
+      card.textContent = ''; card.appendChild(h('h2', { text: k.name + '　名單' }));
+      if (!rr.j.ok) { card.appendChild(h('div', { class: 'banner err', text: errMsg(rr) })); return; }
+      var t2 = h('tbody');
+      rr.j.rows.forEach(function (x) {
+        var bC = h('button', { class: 'ghost small', text: '取消', onclick: async function () {
+          if (!confirm('確定要取消 ' + x.cls + ' ' + x.name + ' 的報名嗎？會通知家長' + (ov.phase === 'closed' ? '（調整截止後不會自動遞補候補）' : '，並自動遞補候補') + '。')) return;
+          var r3 = await adm('regCancel', { sid: x.sid }); say(m4, r3.j.ok ? '✔ 已取消。' : errMsg(r3), r3.j.ok ? 'ok' : 'err'); if (r3.j.ok) go('reg');
+        } });
+        t2.appendChild(h('tr', null, h('td', { text: x.cls + (x.seat ? ' ' + x.seat + ' 號' : '') }), h('td', { text: x.name }), h('td', null, chip(STATUS_TEXT[x.status] + (x.status === 'W' ? ' 第 ' + x.position + ' 位' : ''), x.status === 'C' ? 'ok' : 'warn')),
+          h('td', { text: x.status === 'O' && x.offerExp ? '確認期限 ' + fmt(new Date(x.offerExp).toISOString()) : '' }), h('td', { class: 'muted', text: x.email || '' }), h('td', null, bC)));
+      });
+      card.appendChild(rr.j.rows.length ? h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['班級', '姓名', '狀態', '備註', '報名 Email', ''].map(function (t) { return h('th', { text: t }); }))), t2)) : h('p', { class: 'muted', text: '還沒有人報名。' }));
+      var inSid = h('input', { type: 'text', placeholder: '學號', style: 'max-width:180px' }), ckForce = h('input', { type: 'checkbox' });
+      var bA = h('button', { text: '指派到這個社團', onclick: async function () {
+        if (!inSid.value.trim()) { say(m4, '請輸入學號。', 'err'); return; }
+        var r3 = await adm('regAssign', { sid: inSid.value, club: k.id, force: ckForce.checked });
+        say(m4, r3.j.ok ? '✔ 已指派。' : (r3.j.error === 'full' ? '名額已滿；若要超額指派請勾選「允許超過名額」。' : errMsg(r3)), r3.j.ok ? 'ok' : 'err'); if (r3.j.ok) go('reg');
+      } });
+      card.appendChild(h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '承辦人指派學生（不受時間限制，會取代該生原有報名）' }), inSid), h('div', null, h('label', { class: 'f' }, ckForce, ' 允許超過名額'))));
+      card.appendChild(h('p', null, bA));
+      if (k.freeWithWaiting) card.appendChild(h('p', null, h('button', { class: 'ghost', text: '手動遞補候補', onclick: async function () {
+        var r3 = await adm('regPromote', { club: k.id }); say(m4, r3.j.ok ? '✔ 已遞補 ' + r3.j.promoted + ' 位，並寄出通知。' : errMsg(r3), r3.j.ok ? 'ok' : 'err'); if (r3.j.ok) go('reg');
+      } })));
+      card.appendChild(m4);
+    }
+    if (openClub) { var kk = ov.clubs.filter(function (c) { return c.id === openClub; })[0]; if (kk) showClub(kk); }
   }
 
   // ───── 紀錄 ─────
