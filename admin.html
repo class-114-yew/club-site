@@ -112,7 +112,7 @@
   function statusChip(s) { return chip(s, { '草稿': 'warn', '已送出': '', '補件中': 'warn', '備審': 'ok', '核定開辦': 'ok', '不核定': 'bad', '逾期未送出': 'bad' }[s] || ''); }
   function checkChip(c) { return chip(c, c === '已查無異常' ? 'ok' : (c === '有異常' ? 'bad' : 'warn')); }
 
-  var ERR = { too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。', abnormal: '不適任人員查詢結果為「有異常」，不能核定開辦。' };
+  var ERR = { busy: '系統目前忙碌，請稍後再試。', too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。', abnormal: '不適任人員查詢結果為「有異常」，不能核定開辦。' };
   function errMsg(r) { var j = r.j || {}; return j.reason || ERR[j.error] || ('發生錯誤（' + r.status + '）'); }
 
   async function api(path, body, ms) {
@@ -125,7 +125,7 @@
     if ((res.status === 401 || (res.status === 403 && token)) && me) { logout('登入已失效或權限已變更，請重新登入。'); }
     return { status: res.status, j: j };
   }
-  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1 };
+  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1, rosterStats: 1, rosterPreview: 1 };
   function adm(action, body, ms) { if (!READ_ONLY[action]) memo = {}; return api('/admin/api/' + action, body || {}, ms); }
   // 先顯示上次的資料（立刻有畫面），同時向系統要最新的；資料沒變就不重畫
   function swr(v, key, action, render) {
@@ -163,7 +163,7 @@
   function logout(msg) { token = ''; me = null; try { sessionStorage.removeItem(KEY); } catch (e) {} show($('vApp'), false); show($('vLogin'), true); step1(); say($('loginMsg'), msg || ''); }
   $('btnLogout').onclick = function () { logout(''); };
 
-  var TABS = [['dash', '儀表板'], ['list', '提案'], ['meeting', '審查會議'], ['settings', '期別設定'], ['staff', '人員'], ['log', '紀錄']];
+  var TABS = [['dash', '儀表板'], ['list', '提案'], ['meeting', '審查會議'], ['roster', '名冊與家長'], ['settings', '期別設定'], ['staff', '人員'], ['log', '紀錄']];
   async function enter() {
     var r = await api('/me');
     if (!r.j.ok || ['系統管理者', '代理管理員', '承辦人'].indexOf(r.j.role) < 0) { logout('請以承辦人或管理者身分登入。'); return; }
@@ -178,7 +178,7 @@
     var nav = $('nav'); nav.textContent = '';
     TABS.forEach(function (t) { nav.appendChild(h('button', { class: cur === t[0] || (cur === 'detail' && t[0] === 'list') ? 'on' : '', text: t[1], onclick: function () { go(t[0]); } })); });
     var v = $('view'); v.textContent = '';
-    ({ dash: viewDash, list: viewList, detail: viewDetail, meeting: viewMeeting, settings: viewSettings, staff: viewStaff, log: viewLog })[name](v, arg);
+    ({ dash: viewDash, list: viewList, detail: viewDetail, meeting: viewMeeting, roster: viewRoster, settings: viewSettings, staff: viewStaff, log: viewLog })[name](v, arg);
   }
   function loading(v) { v.appendChild(h('p', { class: 'muted', text: '讀取中…' })); }
 
@@ -482,6 +482,138 @@
       v.appendChild(h('div', { class: 'card' }, h('h2', { text: '新增人員' }), h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: 'Email（需為 Google 帳號才能開啟雲端硬碟檔案）' }), em), h('div', null, h('label', { class: 'f', text: '姓名' }), nm), h('div', null, h('label', { class: 'f', text: '角色' }), rs)),
         h('p', null, h('button', { text: '新增', onclick: async function () { var r2 = await api('/admin/staff', { op: 'add', email: em.value, name: nm.value, role: rs.value }); if (r2.j.ok) go('staff'); else say(msg, errMsg(r2), 'err'); } })), msg));
     }
+  }
+
+  // ───── 名冊與家長綁定 ─────
+  var SHEETJS = { src: 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js', integrity: 'sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw' };
+  function loadXlsxLib() {
+    return new Promise(function (res, rej) {
+      if (window.XLSX) return res(window.XLSX);
+      var s = document.createElement('script'); s.src = SHEETJS.src; s.integrity = SHEETJS.integrity; s.crossOrigin = 'anonymous';
+      s.onload = function () { window.XLSX ? res(window.XLSX) : rej(new Error('lib')); }; s.onerror = function () { rej(new Error('lib')); };
+      document.head.appendChild(s);
+    });
+  }
+  // Excel 另存的 CSV 常常是 Big5，不是 UTF-8：先試 UTF-8，不行再用 Big5
+  function decodeText(buf) {
+    var u8 = new Uint8Array(buf);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); }
+    catch (e) { try { return new TextDecoder('big5').decode(u8); } catch (e2) { return new TextDecoder('utf-8').decode(u8); } }
+  }
+  function parseCsv(text) {
+    text = text.replace(/^\uFEFF/, '');
+    var rows = [], row = [], cur = '', q = false;
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(cur); cur = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; rows.push(row); row = []; }
+      else cur += c;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return rows;
+  }
+  var ALIAS = { sid: ['學號', '學生學號', '學生編號'], cls: ['班級', '班別', '年班'], seat: ['座號', '號碼', '座位號'], name: ['姓名', '學生姓名', '名字'] };
+  function mapRows(table) {
+    for (var hi = 0; hi < Math.min(5, table.length); hi++) {
+      var hdr = table[hi].map(function (x) { return String(x == null ? '' : x).replace(/\s+/g, ''); }), cols = {};
+      Object.keys(ALIAS).forEach(function (k) { ALIAS[k].forEach(function (a) { var ix = hdr.indexOf(a); if (ix >= 0 && cols[k] == null) cols[k] = ix; }); });
+      if (cols.sid != null && cols.cls != null && cols.name != null) {
+        var rows = [];
+        for (var i = hi + 1; i < table.length; i++) {
+          var r = table[i] || [];
+          if (r.every(function (x) { return String(x == null ? '' : x).trim() === ''; })) continue;
+          rows.push({ line: i + 1, sid: r[cols.sid], cls: r[cols.cls], seat: cols.seat != null ? r[cols.seat] : '', name: r[cols.name] });
+        }
+        return { rows: rows, hasSeat: cols.seat != null };
+      }
+    }
+    return { error: '找不到表頭：檔案第一列需要有「班級」「座號」「姓名」「學號」這幾個欄位名稱。' };
+  }
+  async function readRosterFile(file) {
+    var buf = await new Promise(function (res, rej) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = function () { rej(new Error('read')); }; fr.readAsArrayBuffer(file); });
+    if (/\.xlsx?$/i.test(file.name)) {
+      var X;
+      try { X = await loadXlsxLib(); } catch (e) { return { error: '無法載入 Excel 讀取元件。請改把檔案另存成 CSV（逗號分隔）再上傳。' }; }
+      var wb = X.read(buf, { type: 'array' }), ws = wb.Sheets[wb.SheetNames[0]];
+      return mapRows(X.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }));
+    }
+    return mapRows(parseCsv(decodeText(buf)));
+  }
+
+  async function viewRoster(v) {
+    loading(v);
+    var rs = await adm('rosterStats'); v.textContent = '';
+    if (!rs.j.ok) { v.appendChild(h('div', { class: 'banner err', text: errMsg(rs) })); return; }
+    var st = rs.j, msg = h('div', { class: 'msg', role: 'status' });
+
+    // 1. 進度
+    var pct = st.total ? Math.round(st.boundStudents * 100 / st.total) : 0;
+    var tb = h('tbody');
+    st.classes.forEach(function (c) {
+      var p = c.total ? Math.round(c.bound * 100 / c.total) : 0;
+      tb.appendChild(h('tr', null, h('td', { text: c.cls }), h('td', { text: String(c.total) }), h('td', { text: String(c.bound) }), h('td', null, chip(p + '%', p >= 80 ? 'ok' : (p >= 40 ? 'warn' : 'bad')))));
+    });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '名冊與家長綁定進度' }),
+      h('div', { class: 'grid' },
+        h('div', { class: 'stat' }, h('b', { text: String(st.total) }), '在學學生'),
+        h('div', { class: 'stat' }, h('b', { text: String(st.boundStudents) }), '已有家長綁定（' + pct + '%）'),
+        h('div', { class: 'stat' }, h('b', { text: String(st.parents) }), '已驗證的家長 Email'),
+        h('div', { class: 'stat' }, h('b', { text: String(st.mailQuota) }), '今日剩餘寄信額度')),
+      h('p', { class: 'muted', text: st.last ? '最近一次匯入：' + fmt(st.last.at) + '　' + (st.last.by || '') + '　' + st.last.count + ' 位' : '尚未匯入名冊。' + (st.off ? '（另有 ' + st.off + ' 位已停用）' : '')}),
+      st.classes.length ? h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['班級', '在學', '已綁定', '綁定率'].map(function (t) { return h('th', { text: t }); }))), tb)) : null));
+
+    // 2. 家長連結
+    var plink = location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'parent.html';
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '家長驗證與綁定連結' }),
+      h('p', { class: 'muted', text: '請在報名公告期之前把這個連結發給家長，讓他們先用 Email 驗證並綁定孩子，報名開始時就不必再收信。' }),
+      h('input', { type: 'text', readonly: true, value: plink, onclick: function () { this.select(); } })));
+
+    // 3. 匯入
+    var file = h('input', { type: 'file', accept: '.csv,.xlsx,.xls' });
+    var pv = h('div'), mm = h('input', { type: 'checkbox', checked: true }), ig = h('input', { type: 'checkbox' }), state = { rows: null };
+    var bGo = h('button', { text: '確認匯入', disabled: true });
+    async function doImport(confirmBig) {
+      bGo.disabled = true; say(msg, '正在匯入… 請稍候。');
+      var r2 = await adm('rosterImport', { rows: state.rows, markMissing: mm.checked, ignoreErrors: ig.checked, confirmBigRemoval: !!confirmBig }, 120000);
+      if (!r2.j.ok && r2.j.error === 'too_many_removed') { bGo.disabled = false; if (confirm(r2.j.reason + '\n\n確定要繼續匯入嗎？')) return doImport(true); say(msg, '已取消匯入。'); return; }
+      if (!r2.j.ok) { bGo.disabled = false; say(msg, errMsg(r2), 'err'); return; }
+      alert('匯入完成：新增 ' + r2.j.added + ' 位、更新 ' + r2.j.changed + ' 位、停用 ' + r2.j.disabled + ' 位' + (r2.j.skipped ? '，略過 ' + r2.j.skipped + ' 列' : '') + '。');
+      go('roster');
+    }
+    bGo.onclick = function () { if (confirm('確定要用這份檔案更新學生名冊嗎？')) doImport(false); };
+    file.onchange = async function () {
+      pv.textContent = ''; bGo.disabled = true; state.rows = null; say(msg, '');
+      if (!file.files[0]) return;
+      var parsed;
+      try { parsed = await readRosterFile(file.files[0]); } catch (e) { say(msg, '讀取檔案失敗。', 'err'); return; }
+      if (parsed.error) { say(msg, parsed.error, 'err'); return; }
+      if (!parsed.rows.length) { say(msg, '檔案裡沒有學生資料。', 'err'); return; }
+      if (parsed.rows.length > 5000) { say(msg, '資料超過 5000 列，請確認檔案是否正確。', 'err'); return; }
+      say(msg, '正在檢查 ' + parsed.rows.length + ' 列資料…');
+      var pr = await adm('rosterPreview', { rows: parsed.rows }, 60000);
+      if (!pr.j.ok) { say(msg, errMsg(pr), 'err'); return; }
+      say(msg, '');
+      var d = pr.j.diff;
+      state.rows = parsed.rows;
+      pv.appendChild(h('div', { class: 'banner' }, '可匯入 ' + pr.j.validCount + ' 位：新增 ' + d.added + '、更新 ' + d.changed + '、不變 ' + d.same + (d.reactivated ? '、恢復在學 ' + d.reactivated : '') + '；目前名冊中有 ' + d.missing + ' 位不在這份檔案裡' + (parsed.hasSeat ? '' : '（檔案沒有「座號」欄，座號會留白）') + '。'));
+      if (pr.j.classes.length) pv.appendChild(h('p', { class: 'muted', text: '班級人數：' + pr.j.classes.map(function (c) { return c.cls + ' ' + c.count; }).join('、') }));
+      if (d.changes.length) pv.appendChild(h('details', null, h('summary', { text: '會被更新的資料（顯示前 ' + d.changes.length + ' 筆）' }), d.changes.map(function (c) { return h('div', { class: 'muted', text: c.sid + '：' + c.text }); })));
+      if (d.missing) pv.appendChild(h('div', { class: 'muted', text: '不在檔案裡的學生例如：' + d.missingSample.join('、') + (d.missing > d.missingSample.length ? ' …' : '') }));
+      if (pr.j.warnings.length) pv.appendChild(h('div', { class: 'banner warn' }, '提醒：', pr.j.warnings.join('；')));
+      if (pr.j.errorCount) {
+        pv.appendChild(h('div', { class: 'banner err' }, h('b', { text: pr.j.errorCount + ' 列資料有問題：' }), pr.j.errors.map(function (e) { return h('div', { text: '第 ' + e.line + ' 列：' + e.reason }); })));
+        pv.appendChild(h('label', { class: 'f' }, ig, ' 略過有問題的列，其餘照常匯入'));
+      }
+      bGo.disabled = !pr.j.validCount;
+      if (pr.j.errorCount) { bGo.disabled = true; ig.onchange = function () { bGo.disabled = !ig.checked; }; }
+    };
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '匯入學生名冊' }),
+      h('p', { class: 'muted', text: '上傳 CSV 或 Excel 檔，第一列要有「班級」「座號」「姓名」「學號」。以學號為準：學號已存在就更新，不存在就新增。每學期開學、換班後都可以重新匯入。' }),
+      file, pv,
+      h('p', null, h('label', { class: 'f' }, mm, ' 這份檔案裡沒有的學生，標為停用（畢業、轉出的學生就不能再綁定或報名）')),
+      h('p', null, bGo), msg));
   }
 
   // ───── 紀錄 ─────
