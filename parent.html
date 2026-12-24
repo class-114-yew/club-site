@@ -209,7 +209,8 @@
     grade_mismatch: '這個社團不招收孩子的年級。', no_grade: '無法判斷孩子的年級，請洽學務處。', same_club: '孩子已經在這個社團了。',
     no_offer: '目前沒有需要確認的名額（可能已經逾期）。', no_bind: '請重新整理頁面後再試。', not_setup: '報名還沒有開放。',
     mode_unsupported: '目前的報名方式尚未開放。', club_inactive: '這個社團已經停止報名。', not_registered: '這位孩子目前沒有報名。', no_club: '找不到這個社團。',
-    has_reg: '這位孩子目前有社團報名，請先取消報名，才能解除綁定。',
+    has_reg: '這位孩子目前有社團報名或志願，請先取消，才能解除綁定。',
+    not_drawn: '還沒有抽籤，請先填寫志願。', bad_choices: '請選擇 1～3 個不重複的志願。',
   };
   ERR.has_reg = REG_ERR.has_reg;
   function rerr(r) { var j = r.j || {}; return j.reason || REG_ERR[j.error] || ERR[j.error] || ('發生錯誤（' + r.status + '）'); }
@@ -270,6 +271,48 @@
       h('details', { open: reg.open[kid.sid + '|' + k.id] ? '' : false, ontoggle: function () { reg.open[kid.sid + '|' + k.id] = this.open; } }, h('summary', { text: '課程內容與費用' }), h('div', { class: 'muted' }, h('div', { text: feeText(info) }), info.lessons ? h('div', { text: '共 ' + info.lessons + ' 堂課' }) : null, info.supplies ? h('div', { text: '自備用品：' + info.supplies }) : null, info.intro ? h('p', { text: info.intro }) : null)));
   }
 
+
+  // 志願序：填寫 1～3 個志願，截止後由學校抽籤
+  function clubInfoRow(k) {
+    var info = k.info || {};
+    return h('div', { class: 'club' },
+      h('div', { class: 'name', text: k.name }),
+      h('div', { class: 'muted', text: (info.type || '') + '　' + (info.teacher ? '指導老師 ' + info.teacher + '　' : '') + '招收 ' + k.grades.join('、') + ' 年級　名額 ' + k.cap + ' 人' }),
+      h('div', { class: 'seats', text: '目前第一志願 ' + k.pref1 + ' 人、志願合計 ' + k.prefAny + ' 人（僅供參考，最後以抽籤為準）' }),
+      h('details', { open: reg.open['i|' + k.id] ? '' : false, ontoggle: function () { reg.open['i|' + k.id] = this.open; } }, h('summary', { text: '課程內容與費用' }), h('div', { class: 'muted' }, h('div', { text: feeText(info) }), info.lessons ? h('div', { text: '共 ' + info.lessons + ' 堂課' }) : null, info.supplies ? h('div', { text: '自備用品：' + info.supplies }) : null, info.intro ? h('p', { text: info.intro }) : null)));
+  }
+
+  function prefEditor(kid, c) {
+    var list = c.clubs.filter(function (k) { return k.active && k.grades.indexOf(kid.grade) >= 0; });
+    var cur = (kid.prefs && kid.prefs.choices) || [];
+    var labels = ['第一志願', '第二志願（選填）', '第三志願（選填）'];
+    var sels = [0, 1, 2].map(function (i) {
+      var sel = h('select', null, h('option', { value: '', text: i === 0 ? '請選擇' : '不選' }));
+      list.forEach(function (k) { sel.appendChild(h('option', { value: k.id, text: k.name + '（名額 ' + k.cap + '）' })); });
+      sel.value = cur[i] || '';
+      return sel;
+    });
+    function refresh() { sels.forEach(function (sel, i) { [].forEach.call(sel.options, function (o) { o.disabled = !!o.value && sels.some(function (x, j) { return j !== i && x.value === o.value; }); }); }); }
+    sels.forEach(function (sel) { sel.onchange = refresh; }); refresh();
+    var box = h('div');
+    if (cur.length) box.appendChild(h('div', { class: 'banner' }, '已送出志願：', h('b', { text: kid.prefs.names.map(function (n, i) { return (i + 1) + '. ' + n; }).join('　') }), h('div', { class: 'muted', text: '截止前可以修改。' })));
+    else box.appendChild(h('p', { class: 'muted', text: '還沒有填志願。請選 1～3 個（順序代表優先順序）：' }));
+    sels.forEach(function (sel, i) { box.appendChild(h('label', { class: 'f', text: labels[i] })); box.appendChild(sel); });
+    box.appendChild(h('p', null,
+      h('button', { text: cur.length ? '更新志願' : '送出志願', onclick: async function () {
+        var ch = sels.map(function (x) { return x.value; }).filter(Boolean);
+        if (!ch.length) { say($('regMsg'), '請至少選擇第一志願。', 'err'); return; }
+        reg.lastTouch = Date.now(); say($('regMsg'), '儲存中…');
+        var r = await api('/parent/prefs', { sid: kid.sid, choices: ch });
+        say($('regMsg'), r.j.ok ? '✔ 志願已送出，確認信會寄到您的信箱。' : rerr(r), r.j.ok ? 'ok' : 'err'); if (r.j.ok) loadReg();
+      } }), cur.length ? ' ' : null,
+      cur.length ? h('button', { class: 'danger small', text: '清除志願', onclick: async function () {
+        if (!confirm('確定要清除「' + kid.name + '」的志願嗎？')) return;
+        var r = await api('/parent/prefs/clear', { sid: kid.sid }); if (r.j.ok) { say($('regMsg'), '已清除志願。', 'ok'); loadReg(); } else say($('regMsg'), rerr(r), 'err');
+      } }) : null));
+    return box;
+  }
+
   async function act(path, kid, k, question) {
     if (question && !confirm(question)) return;
     reg.lastTouch = Date.now(); say($('regMsg'), '處理中…');
@@ -288,13 +331,18 @@
     var ph = c.phase;
     var line = h('p', { class: 'muted' });
     if (ph === 'before') { st.appendChild(h('div', { class: 'banner' }, '報名將於 ', h('b', { text: fmtTime(c.openAt) }), ' 開始。距離開始還有 ', h('span', { class: 'cd', id: 'cdOpen', text: dur(c.openAt - srvNow()) }), '。', h('div', { class: 'muted', text: '這個頁面會在時間到時自動打開報名功能，請保持畫面開著，或到時重新登入。' }))); }
+    else if (ph === 'open' && c.mode === 'pref') st.appendChild(h('div', { class: 'banner' }, '志願填寫中，截止時間 ', h('b', { text: fmtTime(c.closeAt) }), '。', h('b', { text: '不是先到先得，不用搶時間。' }), '每位孩子可填 1～3 個志願，截止前都能修改；截止後由學校統一抽籤，結果會寄信通知。'));
     else if (ph === 'open') st.appendChild(h('div', { class: 'banner' }, '報名中，截止時間 ', h('b', { text: fmtTime(c.closeAt) }), '。名額先到先得，額滿可加入候補（每個社團最多 ' + c.wlCap + ' 位）。'));
+    else if (c.mode === 'pref' && !c.drawn && (ph === 'adjust' || ph === 'closed')) st.appendChild(h('div', { class: 'banner warn', text: '志願填寫已截止，等待學校抽籤。抽籤結果會寄信通知，也可以回到這個頁面查看。' }));
+    else if (c.mode === 'pref' && c.drawn && ph === 'adjust') st.appendChild(h('div', { class: 'banner warn' }, '抽籤已完成。到 ', h('b', { text: fmtTime(c.adjustAt) }), ' 前，沒有名額的孩子可以補報名還有空位的社團（先到先得），也可以取消、換社團、確認候補遞補。'));
     else if (ph === 'adjust') st.appendChild(h('div', { class: 'banner warn' }, '報名已截止。到 ', h('b', { text: fmtTime(c.adjustAt) }), ' 前，仍可取消報名、換社團、確認候補遞補，但不能新增報名。'));
     else if (ph === 'closed') st.appendChild(h('div', { class: 'banner warn', text: '報名與調整都已截止。如需更改請洽學務處。' }));
     else st.appendChild(h('div', { class: 'banner', text: '報名時間尚未公布。' }));
 
     var kids = reg.regs || [];
     if (!kids.length) { box.appendChild(h('p', { class: 'muted', text: '請先在下方綁定孩子，才能報名。' })); return; }
+    var infoBox = null;
+    if (c.mode === 'pref' && !c.drawn && ph === 'open') infoBox = h('details', { open: reg.open['infoall'] ? '' : false, ontoggle: function () { reg.open['infoall'] = this.open; } }, h('summary', { text: '查看所有社團介紹與志願人數' }), c.clubs.filter(function (k) { return k.active; }).map(clubInfoRow));
     kids.forEach(function (kid) {
       var el = h('div', { class: 'child' }, h('h3', { text: kid.name + '　' + kid.cls + (kid.seat ? ' ' + kid.seat + ' 號' : '') }));
       var cur = kid.reg, canAdjust = ph === 'open' || ph === 'adjust';
@@ -315,13 +363,21 @@
             el.appendChild(h('div', null, list.length ? list.map(function (k) { return clubRow(k, kid, 'change'); }) : h('p', { class: 'muted', text: '沒有其他可以換的社團。' })));
           }
         }
-      } else if (ph === 'open') {
+      } else if (c.mode === 'pref' && ph === 'open') {
+        if (kid.grade == null) el.appendChild(h('p', { class: 'msg err', text: '無法判斷這位孩子的年級，請洽學務處。' }));
+        else el.appendChild(prefEditor(kid, c));
+      } else if (c.mode === 'pref' && !c.drawn) {
+        el.appendChild(kid.prefs ? h('p', null, '已送出的志願：', h('b', { text: kid.prefs.names.map(function (n, i) { return (i + 1) + '. ' + n; }).join('　') })) : h('p', { class: 'muted', text: '這位孩子沒有填志願。抽籤後，如果還有名額，可以補報名。' }));
+      } else if ((c.mode === 'fcfs' && ph === 'open') || (c.mode === 'pref' && c.drawn && ph === 'adjust')) {
+        if (kid.lost) el.appendChild(h('p', { class: 'msg err', text: '這次抽籤沒有抽中任何志願，候補也已額滿。請選擇還有名額的社團補報名：' }));
+        else if (c.mode === 'pref') el.appendChild(h('p', { class: 'muted', text: '還沒有社團。可以補報名還有名額的社團（先到先得）：' }));
         var list2 = c.clubs.filter(function (k) { return k.active && k.grades.indexOf(kid.grade) >= 0; });
         if (kid.grade == null) el.appendChild(h('p', { class: 'msg err', text: '無法判斷這位孩子的年級，請洽學務處。' }));
         else el.appendChild(h('div', null, h('p', { class: 'muted', text: '還沒有報名。請選擇一個社團（每位孩子只能報名一個）：' }), list2.length ? list2.map(function (k) { return clubRow(k, kid, 'register'); }) : h('p', { class: 'muted', text: '沒有招收這個年級的社團。' })));
       } else el.appendChild(h('p', { class: 'muted', text: ph === 'before' ? '報名開始後，這裡會出現可以選擇的社團。' : '這位孩子沒有報名任何社團。' }));
       box.appendChild(el);
     });
+    if (infoBox) box.appendChild(infoBox);
   }
 
   function enter(email) {

@@ -637,7 +637,7 @@
       !g.synced ? h('div', { class: 'banner warn', text: '設定與開班清單還沒有同步到報名系統，家長現在看不到報名頁面。請在下方填寫報名時程後按「儲存並同步」。' }) : null));
 
     // 2. 時程與規則
-    var selMode = h('select', { disabled: locked }, h('option', { value: 'fcfs', text: '先到先得（額滿可候補）' }), h('option', { value: 'pref', text: '志願序＋抽籤（開發中，尚不能使用）', disabled: true }));
+    var selMode = h('select', { disabled: locked }, h('option', { value: 'fcfs', text: '先到先得（額滿可候補）' }), h('option', { value: 'pref', text: '志願序＋抽籤（報名期間填志願，截止後由承辦人抽籤）' }));
     selMode.value = st.mode || 'fcfs';
     var inOpen = h('input', { type: 'datetime-local', value: toLocalInput(st.openAt) }), inClose = h('input', { type: 'datetime-local', value: toLocalInput(st.closeAt) }), inAdj = h('input', { type: 'datetime-local', value: toLocalInput(st.adjustAt) });
     var inWl = h('input', { type: 'number', min: 0, max: 20, value: st.wlCap }), inOh = h('input', { type: 'number', min: 1, max: 168, value: st.offerHours });
@@ -669,12 +669,55 @@
       h('p', null, bSync), msg2));
     if (!g.synced || !ov) return;
 
+
+    // 志願序：志願統計與抽籤
+    if (ov.mode === 'pref') {
+      var dmsg = h('div', { class: 'msg', role: 'status' }), dout = h('div');
+      function sumTable(sm) {
+        var tr = h('tbody');
+        sm.clubs.forEach(function (c) { tr.appendChild(h('tr', null, h('td', { text: c.name }), h('td', { text: String(c.cap) }), h('td', { text: String(c.firstChoice) }), h('td', { text: String(c.admitted) }), h('td', { text: String(c.waiting) }))); });
+        return h('div', null,
+          h('p', null, '志願總人數 ' + sm.applicants + '：錄取 ' + sm.admitted + '（第一志願 ' + sm.round1 + '、第二志願 ' + sm.round2 + '、第三志願 ' + sm.round3 + '）、候補 ' + sm.waitlisted + '、未錄取 ' + sm.none + '。'),
+          h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['社團', '名額', '第一志願人數', '錄取', '候補'].map(function (t) { return h('th', { text: t }); }))), tr)));
+      }
+      var canDraw = (ov.phase === 'adjust' || ov.phase === 'closed') && !ov.drawn;
+      var bPrev = h('button', { class: 'ghost', text: '模擬抽籤（不會儲存）', disabled: ov.drawn, onclick: async function () {
+        bPrev.disabled = true; say(dmsg, '模擬中…'); var r2 = await adm('regDrawPreview', {}, 60000); bPrev.disabled = false; dout.textContent = '';
+        if (!r2.j.ok) { say(dmsg, r2.j.error === 'no_prefs' ? '還沒有人填志願。' : errMsg(r2), 'err'); return; }
+        say(dmsg, '');
+        dout.appendChild(h('div', { class: 'banner' }, h('b', { text: '這只是模擬，每次結果都不同，不會通知任何人。' }), sumTable(r2.j.summary),
+          r2.j.none.length ? h('div', { class: 'muted', text: '未錄取：' + r2.j.none.slice(0, 30).map(function (x) { return x.cls + x.name; }).join('、') + (r2.j.none.length > 30 ? ' …' : '') }) : null));
+      } });
+      var bDraw = h('button', { text: '正式抽籤', disabled: !canDraw, onclick: async function () {
+        if (!confirm('確定要正式抽籤嗎？\n\n抽籤結果會立刻寫入名單，並寄信通知所有填志願的家長。\n（如果結果有誤，可以「撤銷抽籤」重抽，但已寄出的信收不回來。）')) return;
+        if (!confirm('再確認一次：現在執行正式抽籤？')) return;
+        bDraw.disabled = true; say(dmsg, '抽籤中…'); var r2 = await adm('regDraw', {}, 90000);
+        if (!r2.j.ok) { bDraw.disabled = false; say(dmsg, r2.j.error === 'too_early' ? '報名還沒有截止，不能正式抽籤。' : (r2.j.error === 'already_drawn' ? '已經抽過籤了。' : errMsg(r2)), 'err'); return; }
+        alert('抽籤完成！錄取 ' + r2.j.summary.admitted + '、候補 ' + r2.j.summary.waitlisted + '、未錄取 ' + r2.j.summary.none + '。\n結果通知信已進入寄送佇列。'); go('reg');
+      } });
+      var bInfo = h('button', { class: 'ghost', text: '查看抽籤紀錄', onclick: async function () {
+        var r2 = await adm('regDrawInfo'); dout.textContent = '';
+        if (!r2.j.ok || !r2.j.drawn) { say(dmsg, '還沒有正式抽籤。', ''); return; }
+        say(dmsg, ''); var cur = r2.j.current, det = h('details', null, h('summary', { text: '每一輪每個社團的過程（點開）' }));
+        cur.detail.rounds.forEach(function (x) { det.appendChild(h('div', { class: 'muted', text: '第 ' + x.round + ' 志願　' + x.club + '：報名 ' + x.applicants + ' 人、名額 ' + x.seats + '　' + (x.drawn ? '→ 抽籤' : '→ 名額足夠或已無名額') + '；錄取 ' + x.admitted.length + ' 人、落選 ' + x.lost.length + ' 人' })); });
+        dout.appendChild(h('div', { class: 'banner' }, h('div', { text: '抽籤時間：' + fmt(new Date(cur.at).toISOString()) + '　執行者：' + cur.by }), h('div', null, '亂數種子：', h('code', { text: cur.seed })), h('div', { class: 'muted', text: '同一個種子加上同一份志願資料，一定會得到同樣的結果，可用來事後查核。每位學生在每一輪的順序與結果，已寫入試算表「抽籤紀錄」分頁。' }), sumTable(cur.summary), det));
+      } });
+      var bUndo = h('button', { class: 'danger', text: '撤銷抽籤', disabled: !ov.drawn, onclick: async function () {
+        if (!confirm('撤銷抽籤會刪除所有抽籤產生的錄取與候補結果（志願會保留），之後可以重新抽。\n已經寄出的結果信收不回來，需要另外通知家長。\n\n確定要撤銷嗎？')) return;
+        var r2 = await adm('regUndoDraw'); if (r2.j.ok) { alert('已撤銷，移除 ' + r2.j.removed + ' 筆結果。'); go('reg'); } else say(dmsg, errMsg(r2), 'err');
+      } });
+      v.appendChild(h('div', { class: 'card' }, h('h2', { text: '志願與抽籤' }),
+        h('p', { class: 'muted', text: '目前已有 ' + ov.prefTotal + ' 位學生送出志願。規則：先看第一志願，報名人數超過名額就用亂數抽；沒抽中的人用第二志願、第三志願依序去搶剩下的名額；三輪都沒抽中的人排入候補（每個社團最多 ' + ov.wlCap + ' 位）；最後仍然沒位置的人，在調整期內可以補報名有空位的社團。' + (ov.drawn ? '　【已完成抽籤】' : (canDraw ? '' : '　報名截止後才能正式抽籤。')) }),
+        h('p', null, bPrev, ' ', bDraw, ' ', bInfo, ' ', bUndo), dmsg, dout));
+    }
+
     // 4. 報名狀況
     var rosterBox = h('div'), tb = h('tbody');
     ov.clubs.forEach(function (k) {
       var flag = k.over ? chip('超額 ' + (-k.left), 'bad') : (k.freeWithWaiting ? chip('有空位且有候補', 'warn') : null);
       tb.appendChild(h('tr', { class: 'click', onclick: function () { showClub(k); } },
         h('td', null, k.name, k.active ? null : h('span', { class: 'muted', text: '（已停用）' })), h('td', { text: k.grades.join('、') }), h('td', { text: String(k.cap) }),
+        ov.mode === 'pref' ? h('td', { text: String(k.pref1) }) : null, ov.mode === 'pref' ? h('td', { text: String(k.prefAny) }) : null,
         h('td', { text: String(k.confirmed) }), h('td', { text: String(k.offered) }), h('td', { text: String(k.waiting) }), h('td', { text: String(Math.max(0, k.left)) }), h('td', null, flag)));
     });
     var bBackup = h('button', { class: 'ghost', text: '備份名單到試算表', onclick: async function () {
@@ -685,7 +728,7 @@
     var msg3 = h('div', { class: 'msg', role: 'status' });
     v.appendChild(h('div', { class: 'card' }, h('h2', { text: '各社團報名狀況' }),
       h('p', { class: 'muted', text: '點社團可以看名單、取消報名或指派學生。「待確認」是候補遞補後等家長確認的人，期間仍佔用名額。' }),
-      h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['社團', '年級', '上限', '正取', '待確認', '候補', '剩餘', ''].map(function (t) { return h('th', { text: t }); }))), tb)),
+      h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, (ov.mode === 'pref' ? ['社團', '年級', '上限', '第一志願', '志願合計', '正取', '待確認', '候補', '剩餘', ''] : ['社團', '年級', '上限', '正取', '待確認', '候補', '剩餘', '']).map(function (t) { return h('th', { text: t }); }))), tb)),
       h('p', null, bRef, ' ', bBackup), msg3));
     v.appendChild(rosterBox);
 
