@@ -363,6 +363,11 @@
             el.appendChild(h('div', null, list.length ? list.map(function (k) { return clubRow(k, kid, 'change'); }) : h('p', { class: 'muted', text: '沒有其他可以換的社團。' })));
           }
         }
+      } else if (kid.displaced && kid.displaced.until > srvNow()) {
+        // 原本報名的社團被學校停開：期限內可以不受報名時間限制，改報其他社團
+        el.appendChild(h('div', { class: 'banner warn' }, '您報名的「', h('b', { text: kid.displaced.clubName }), '」因報名人數不足已停開。請在 ', h('b', { text: fmtTime(kid.displaced.until) }), ' 前改選其他還有名額的社團（先到先得，不受原本報名截止時間限制）；逾期請洽學務處。'));
+        var list3 = c.clubs.filter(function (k) { return k.active && k.grades.indexOf(kid.grade) >= 0; });
+        el.appendChild(h('div', null, list3.length ? list3.map(function (k) { return clubRow(k, kid, 'register'); }) : h('p', { class: 'muted', text: '目前沒有可以改報的社團，請洽學務處。' })));
       } else if (c.mode === 'pref' && ph === 'open') {
         if (kid.grade == null) el.appendChild(h('p', { class: 'msg err', text: '無法判斷這位孩子的年級，請洽學務處。' }));
         else el.appendChild(prefEditor(kid, c));

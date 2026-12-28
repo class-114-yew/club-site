@@ -112,7 +112,7 @@
   function statusChip(s) { return chip(s, { '草稿': 'warn', '已送出': '', '補件中': 'warn', '備審': 'ok', '核定開辦': 'ok', '不核定': 'bad', '逾期未送出': 'bad' }[s] || ''); }
   function checkChip(c) { return chip(c, c === '已查無異常' ? 'ok' : (c === '有異常' ? 'bad' : 'warn')); }
 
-  var ERR = { not_setup: '報名系統尚未設定，請先儲存並同步報名設定。', mode_locked: '報名已經開始，報名方式不能更改。', period_mismatch: '這一期已經有報名資料，不能直接換成別的期別。', full: '名額已滿。', same_club: '已經在這個社團了。', not_registered: '這位學生目前沒有報名。', no_club: '找不到這個社團。', no_period: '目前沒有「進行中」的期別。', busy: '系統目前忙碌，請稍後再試。', too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。', abnormal: '不適任人員查詢結果為「有異常」，不能核定開辦。' };
+  var ERR = { below_min: '人數還沒達到下限。', need_note: '必須填寫老師同意的說明。', no_students: '沒有人報名，無法開班。', already_cancelled: '這個社團已經停開，請先撤銷決定。', no_decision: '沒有可撤銷的決定。', bad_until: '重新安置期限不正確。', not_setup: '報名系統尚未設定，請先儲存並同步報名設定。', mode_locked: '報名已經開始，報名方式不能更改。', period_mismatch: '這一期已經有報名資料，不能直接換成別的期別。', full: '名額已滿。', same_club: '已經在這個社團了。', not_registered: '這位學生目前沒有報名。', no_club: '找不到這個社團。', no_period: '目前沒有「進行中」的期別。', busy: '系統目前忙碌，請稍後再試。', too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。', abnormal: '不適任人員查詢結果為「有異常」，不能核定開辦。' };
   function errMsg(r) { var j = r.j || {}; return j.reason || ERR[j.error] || ('發生錯誤（' + r.status + (j.error ? '：' + j.error : '') + '）' + (j.error === 'unknown_action' ? '。Apps Script 還是舊版，請確認 Code.gs 已換成新內容並重新部署新版本。' : '') + (j.error === 'internal' ? '。Apps Script 執行時出錯，請到 Apps Script 的「執行作業」查看錯誤訊息。' : '')); }
 
   async function api(path, body, ms) {
@@ -125,7 +125,7 @@
     if ((res.status === 401 || (res.status === 403 && token)) && me) { logout('登入已失效或權限已變更，請重新登入。'); }
     return { status: res.status, j: j };
   }
-  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1, rosterStats: 1, rosterPreview: 1, regSettingsGet: 1, regOverview: 1, regClub: 1 };
+  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1, rosterStats: 1, rosterPreview: 1, regSettingsGet: 1, regOverview: 1, regClub: 1, regContacts: 1 };
   function adm(action, body, ms) { if (!READ_ONLY[action]) memo = {}; return api('/admin/api/' + action, body || {}, ms); }
   // 先顯示上次的資料（立刻有畫面），同時向系統要最新的；資料沒變就不重畫
   function swr(v, key, action, render) {
@@ -731,6 +731,80 @@
       h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, (ov.mode === 'pref' ? ['社團', '年級', '上限', '第一志願', '志願合計', '正取', '待確認', '候補', '剩餘', ''] : ['社團', '年級', '上限', '正取', '待確認', '候補', '剩餘', '']).map(function (t) { return h('th', { text: t }); }))), tb)),
       h('p', null, bRef, ' ', bBackup), msg3));
     v.appendChild(rosterBox);
+    // 5. 開班檢查
+    var cmsg = h('div', { class: 'msg', role: 'status' }), contactBox = h('div'), contactsCache = null;
+    var DEC_TEXT = { open: '已確認開班', open_waived: '經老師同意仍開班', cancel: '已停開' };
+    async function decide(k, decision, extra) {
+      var r2 = await adm('regDecide', Object.assign({ club: k.id, decision: decision }, extra || {}), 60000);
+      if (!r2.j.ok) { say(cmsg, r2.j.error === 'below_min' ? '人數還沒達到下限，不能直接確認開班；請用「經老師同意仍開班」。' : errMsg(r2), 'err'); return false; }
+      return r2.j;
+    }
+    var ctb = h('tbody');
+    ov.clubs.forEach(function (k) {
+      var status = k.decision === 'cancel' ? chip('已停開', 'bad') : (k.confirmed === 0 ? chip('無人報名', 'bad') : (k.meetsMin ? chip('達標', 'ok') : chip('未達下限', 'warn')));
+      var acts = h('td');
+      if (!k.decision) {
+        if (k.meetsMin) acts.appendChild(h('button', { class: 'small', text: '確認開班', onclick: async function () {
+          if (!confirm('確定「' + k.name + '」開班嗎？（正取 ' + k.confirmed + ' 人）')) return;
+          var notify = confirm('要同時寄信通知已錄取的家長「確定開班」嗎？\n（按「確定」寄信；「取消」只記錄不寄信）');
+          if (await decide(k, 'open', { notify: notify })) go('reg');
+        } }));
+        else if (k.confirmed > 0) acts.appendChild(h('button', { class: 'small ghost', text: '經老師同意仍開班', onclick: async function () {
+          var note = prompt('「' + k.name + '」目前正取 ' + k.confirmed + ' 人，未達下限 ' + k.minN + ' 人。\n請輸入老師同意的說明（例如：12/21 電話徵得王老師同意）：');
+          if (note == null) return; if (!note.trim()) { say(cmsg, '必須填寫老師同意的說明。', 'err'); return; }
+          if (await decide(k, 'open_waived', { note: note.trim() })) go('reg');
+        } }));
+        if (k.active) acts.appendChild(h('button', { class: 'small danger', text: '停開', style: 'margin-left:6px', onclick: async function () {
+          var total = k.confirmed + k.offered + k.waiting;
+          if (!confirm('確定要停開「' + k.name + '」嗎？\n\n會移除 ' + total + ' 位學生的報名與候補、立刻寄信通知家長，這些學生可以在期限內改報其他社團。')) return;
+          var days = prompt('請輸入「重新安置期限」天數（1～14）。期限內，這些學生可以不受報名截止限制，自己改報其他還有名額的社團。', '3');
+          if (days == null) return;
+          var j = await decide(k, 'cancel', { days: Number(days) || 3, note: '' }); if (j) { alert('已停開，' + j.moved + ' 位學生進入待重新安置，通知信已進入寄送佇列。'); go('reg'); }
+        } }));
+      } else {
+        acts.appendChild(h('button', { class: 'small ghost', text: k.decision === 'cancel' ? '撤銷停開（重新開放報名）' : '撤銷決定', onclick: async function () {
+          if (!confirm(k.decision === 'cancel' ? '撤銷後這個社團會重新開放報名；已經被移走的學生不會自動回來。確定嗎？' : '確定要撤銷「' + k.name + '」的開班決定嗎？')) return;
+          var r2 = await adm('regUndoDecision', { club: k.id }); if (r2.j.ok) go('reg'); else say(cmsg, errMsg(r2), 'err');
+        } }));
+      }
+      acts.appendChild(h('button', { class: 'small ghost', text: '聯絡老師', style: 'margin-left:6px', onclick: async function () {
+        if (!contactsCache) { var rc = await adm('regContacts'); if (!rc.j.ok) { say(cmsg, errMsg(rc), 'err'); return; } contactsCache = rc.j.contacts; }
+        var c0 = contactsCache[k.id] || {};
+        contactBox.textContent = ''; contactBox.appendChild(h('div', { class: 'banner' }, k.name + '　' + (c0.teacher || '') + '　電話 ' + (c0.phone || '—') + '　Email ' + (c0.email || '—')));
+      } }));
+      ctb.appendChild(h('tr', null, h('td', { text: k.name }), h('td', { text: String(k.minN) }), h('td', { text: String(k.confirmed) + (k.offered ? '（另有 ' + k.offered + ' 位待確認）' : '') }), h('td', { text: String(k.waiting) }), h('td', null, status),
+        h('td', { text: k.decision ? DEC_TEXT[k.decision] + (k.decisionNote ? '：' + k.decisionNote : '') : '—' }), acts));
+    });
+    var bAll = h('button', { class: 'ghost', text: '一鍵確認所有達標且尚未決定的社團開班', onclick: async function () {
+      var list = ov.clubs.filter(function (k) { return !k.decision && k.meetsMin; });
+      if (!list.length) { say(cmsg, '沒有需要確認的社團。', ''); return; }
+      if (!confirm('要確認這 ' + list.length + ' 個社團開班嗎？\n' + list.map(function (k) { return k.name; }).join('、'))) return;
+      var notify = confirm('要同時寄信通知已錄取的家長嗎？');
+      for (var i = 0; i < list.length; i++) { if (!(await decide(list[i], 'open', { notify: notify }))) return; }
+      go('reg');
+    } });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '開班檢查' }),
+      h('p', { class: 'muted', text: '依「正取」人數檢查是否達到各社團的人數下限（待確認的候補遞補還沒算進去）。未達下限的社團，可以經老師同意仍開班，或停開。停開會通知家長，並讓這些學生在期限內改報其他社團。' }),
+      ov.phase === 'adjust' || ov.phase === 'open' ? h('div', { class: 'banner warn', text: '調整截止前人數還會變動，建議在調整截止後再做最後決定。' }) : null,
+      h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['社團', '下限', '正取', '候補', '檢查', '決定', '操作'].map(function (t) { return h('th', { text: t }); }))), ctb)),
+      contactBox, h('p', null, bAll), cmsg));
+
+    // 6. 待重新安置的學生（社團被停開）
+    if (ov.displaced && ov.displaced.length) {
+      var dtb = h('tbody'), open2 = ov.clubs.filter(function (k) { return k.active && k.left > 0; });
+      ov.displaced.forEach(function (x) {
+        var sel = h('select', null, h('option', { value: '', text: '選擇社團' }), open2.map(function (k) { return h('option', { value: k.id, text: k.name + '（剩 ' + k.left + '）' }); }));
+        dtb.appendChild(h('tr', null, h('td', { text: x.cls + (x.seat ? ' ' + x.seat + ' 號' : '') }), h('td', { text: x.name }), h('td', { text: x.fromName }), h('td', null, sel),
+          h('td', null, h('button', { class: 'small', text: '指派', onclick: async function () {
+            if (!sel.value) { say(cmsg, '請先選擇社團。', 'err'); return; }
+            var r2 = await adm('regAssign', { sid: x.sid, club: sel.value }); if (r2.j.ok) go('reg'); else say(cmsg, r2.j.error === 'full' ? '這個社團名額已滿。' : errMsg(r2), 'err');
+          } }))));
+      });
+      v.appendChild(h('div', { class: 'card' }, h('h2', { text: '待重新安置的學生（' + ov.displaced.length + ' 人）' }),
+        h('p', { class: 'muted', text: '這些學生報名的社團被停開。家長可以在 ' + (ov.displacedUntil ? fmt(new Date(ov.displacedUntil).toISOString()) : '期限') + ' 前自己改報其他社團；也可以由承辦人直接指派。' }),
+        h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['班級', '姓名', '原報名社團', '指派到', ''].map(function (t) { return h('th', { text: t }); }))), dtb))));
+    }
+
 
     async function showClub(k) {
       rosterBox.textContent = '';
