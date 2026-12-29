@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>文昌國小週三社團｜名單查詢</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fafaf8; --fg:#1f2328; --muted:#6b7280; --card:#fff; --line:#d8dbe0; --accent:#0b6b4f; --err:#b42318; --warn:#8a5a00; --soft:#eef6f2; --mine:#fff4c2; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181b; --fg:#e8eaed; --muted:#9aa0a6; --card:#1f2226; --line:#383c42; --accent:#4cc79d; --err:#ff8a80; --warn:#f0b64a; --soft:#1b2a24; --mine:#4a4217; } }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px 14px 60px; background:var(--bg); color:var(--fg); font:16px/1.65 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; }
+  main { max-width:640px; margin:0 auto; }
+  h1 { font-size:1.35rem; margin:.2em 0 .1em; } h2 { font-size:1.05rem; margin:.1em 0 .6em; }
+  .sub { color:var(--muted); margin:0 0 14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin:12px 0; }
+  input { width:100%; padding:10px; font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+  button { font:inherit; padding:10px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.5; }
+  .msg { min-height:1.4em; margin-top:8px; } .msg.err { color:var(--err); }
+  .muted { color:var(--muted); font-size:.92rem; }
+  .banner { background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:10px 0; }
+  details.club { border:1px solid var(--line); border-radius:10px; padding:8px 12px; margin:8px 0; background:var(--card); }
+  details.club summary { cursor:pointer; font-weight:700; }
+  table { width:100%; border-collapse:collapse; margin-top:8px; font-size:.95rem; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); }
+  tr.mine td { background:var(--mine); font-weight:700; }
+  .pill { display:inline-block; padding:0 8px; border-radius:999px; font-size:.82rem; border:1px solid var(--line); margin-left:6px; }
+  .pill.ok { color:var(--accent); border-color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>週三社團｜名單查詢</h1>
+  <p class="sub">臺中市北屯區文昌國小。為了保護孩子的個資，名單只顯示班級和遮蔽後的姓名，並需要輸入驗證資料才能查看。</p>
+
+  <section class="card" id="gate">
+    <label for="key"><b>請輸入孩子的「學號」或「報名編號」</b></label>
+    <input id="key" type="text" autocomplete="off" autocapitalize="characters" placeholder="例如 1130215 或 R7K2M9">
+    <p><button id="btn">查詢名單</button></p>
+    <div id="msg" class="msg" role="status"></div>
+    <p class="muted">報名編號在報名確認信、以及家長報名頁面都找得到。</p>
+  </section>
+
+  <div id="out"></div>
+</main>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+  var API = (window.APP_CONFIG || {}).API_BASE || '';
+  var $ = function (id) { return document.getElementById(id); };
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) { var v = attrs[k]; if (k === 'class') el.className = v; else if (k === 'text') el.textContent = v; else if (v !== false && v != null) el.setAttribute(k, v); });
+    (function add(list) { for (var i = 0; i < list.length; i++) { var c = list[i]; if (c == null || c === false) continue; if (Array.isArray(c)) add(c); else el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); } })(Array.prototype.slice.call(arguments, 2));
+    return el;
+  }
+  var ERR = { not_published: '名單還沒有公布，請等學校公告後再查詢。', not_found: '查不到這個學號或報名編號，請再確認一次。', too_many: '查詢次數太多了，請稍後再試。', bad_request: '請輸入學號或報名編號。', server_error: '系統忙碌，請稍後再試。' };
+  var STATUS = { C: '正取', O: '候補遞補中', W: '候補' };
+
+  async function query() {
+    var btn = $('btn'), msg = $('msg'); msg.textContent = ''; msg.className = 'msg'; $('out').textContent = '';
+    var key = $('key').value.trim(); if (!key) { msg.textContent = ERR.bad_request; msg.className = 'msg err'; return; }
+    btn.disabled = true; msg.textContent = '查詢中…';
+    var res, j = {};
+    try { res = await fetch(API + '/public/results', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: key }) }); j = await res.json(); }
+    catch (e) { btn.disabled = false; msg.textContent = ERR.server_error; msg.className = 'msg err'; return; }
+    btn.disabled = false;
+    if (!j.ok) { msg.textContent = ERR[j.error] || ('發生錯誤（' + (res && res.status) + '）'); msg.className = 'msg err'; return; }
+    msg.textContent = ''; render(j);
+  }
+
+  function render(j) {
+    var out = $('out');
+    if (j.mine) out.appendChild(h('div', { class: 'banner' }, '您查詢的孩子：', h('b', { text: j.mine.club }), '　', h('b', { text: j.mine.status === 'W' ? '候補第 ' + j.mine.pos + ' 順位' : (j.mine.status === 'O' ? '候補遞補中（請登入報名頁面確認）' : '正取') })));
+    else out.appendChild(h('div', { class: 'banner', text: '這位孩子目前沒有社團。如有疑問請洽學務處。' }));
+    j.clubs.forEach(function (c) {
+      var holds = c.rows.some(function (r) { return r.mine; });
+      var tb = h('tbody');
+      c.rows.forEach(function (r) { tb.appendChild(h('tr', { class: r.mine ? 'mine' : '' }, h('td', { text: r.cls }), h('td', { text: r.name }), h('td', { text: r.status === 'W' ? '候補第 ' + r.pos + ' 順位' : STATUS[r.status] }))); });
+      var d = h('details', { class: 'club', open: holds ? '' : false },
+        h('summary', null, c.name, c.decision ? h('span', { class: 'pill ok', text: '確定開班' }) : null, h('span', { class: 'muted', text: '　' + c.rows.filter(function (r) { return r.status !== 'W'; }).length + ' 人' })),
+        c.teacher ? h('div', { class: 'muted', text: '指導老師 ' + c.teacher }) : null,
+        c.rows.length ? h('table', null, h('thead', null, h('tr', null, ['班級', '姓名', '狀態'].map(function (t) { return h('th', { text: t }); }))), tb) : h('p', { class: 'muted', text: '目前沒有學生。' }));
+      out.appendChild(d);
+    });
+    out.appendChild(h('p', { class: 'muted', text: '名單會隨取消、候補遞補即時更新。「確定開班」表示學校已確認這個社團開班。' }));
+  }
+
+  $('btn').onclick = query;
+  $('key').onkeydown = function (e) { if (e.key === 'Enter') query(); };
+})();
+</script>
+</body>
+</html>

@@ -112,7 +112,7 @@
   function statusChip(s) { return chip(s, { '草稿': 'warn', '已送出': '', '補件中': 'warn', '備審': 'ok', '核定開辦': 'ok', '不核定': 'bad', '逾期未送出': 'bad' }[s] || ''); }
   function checkChip(c) { return chip(c, c === '已查無異常' ? 'ok' : (c === '有異常' ? 'bad' : 'warn')); }
 
-  var ERR = { below_min: '人數還沒達到下限。', need_note: '必須填寫老師同意的說明。', no_students: '沒有人報名，無法開班。', already_cancelled: '這個社團已經停開，請先撤銷決定。', no_decision: '沒有可撤銷的決定。', bad_until: '重新安置期限不正確。', not_setup: '報名系統尚未設定，請先儲存並同步報名設定。', mode_locked: '報名已經開始，報名方式不能更改。', period_mismatch: '這一期已經有報名資料，不能直接換成別的期別。', full: '名額已滿。', same_club: '已經在這個社團了。', not_registered: '這位學生目前沒有報名。', no_club: '找不到這個社團。', no_period: '目前沒有「進行中」的期別。', busy: '系統目前忙碌，請稍後再試。', too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。', abnormal: '不適任人員查詢結果為「有異常」，不能核定開辦。' };
+  var ERR = { no_payinfo: '請先填寫並儲存繳費資訊。', not_published: '名單尚未公布。', bad_status: '狀態不正確。', below_min: '人數還沒達到下限。', need_note: '必須填寫老師同意的說明。', no_students: '沒有人報名，無法開班。', already_cancelled: '這個社團已經停開，請先撤銷決定。', no_decision: '沒有可撤銷的決定。', bad_until: '重新安置期限不正確。', not_setup: '報名系統尚未設定，請先儲存並同步報名設定。', mode_locked: '報名已經開始，報名方式不能更改。', period_mismatch: '這一期已經有報名資料，不能直接換成別的期別。', full: '名額已滿。', same_club: '已經在這個社團了。', not_registered: '這位學生目前沒有報名。', no_club: '找不到這個社團。', no_period: '目前沒有「進行中」的期別。', busy: '系統目前忙碌，請稍後再試。', too_many: '要求次數太多，請一小時後再試。', expired: '驗證碼已過期，請重新寄送。', locked: '輸入錯誤次數過多，驗證碼已作廢，請重新寄送。', wrong: '驗證碼不正確。', none: '請先寄送驗證碼。', forbidden: '沒有權限。', unauthorized: '登入已失效，請重新登入。', bad_request: '輸入的資料有誤。', not_found: '找不到資料。', no_period: '目前沒有進行中的期別，請先到「期別設定」建立並設為進行中。', server_error: '系統暫時無法處理，請稍後再試。', upstream: 'Google 服務暫時沒有回應，請稍後再試。', mail_failed: '通知信寄送失敗。', need_check: '不適任人員查詢尚未登記為「已查無異常」。', abnormal: '不適任人員查詢結果為「有異常」，不能核定開辦。' };
   function errMsg(r) { var j = r.j || {}; return j.reason || ERR[j.error] || ('發生錯誤（' + r.status + (j.error ? '：' + j.error : '') + '）' + (j.error === 'unknown_action' ? '。Apps Script 還是舊版，請確認 Code.gs 已換成新內容並重新部署新版本。' : '') + (j.error === 'internal' ? '。Apps Script 執行時出錯，請到 Apps Script 的「執行作業」查看錯誤訊息。' : '')); }
 
   async function api(path, body, ms) {
@@ -125,7 +125,7 @@
     if ((res.status === 401 || (res.status === 403 && token)) && me) { logout('登入已失效或權限已變更，請重新登入。'); }
     return { status: res.status, j: j };
   }
-  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1, rosterStats: 1, rosterPreview: 1, regSettingsGet: 1, regOverview: 1, regClub: 1, regContacts: 1 };
+  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1, rosterStats: 1, rosterPreview: 1, regSettingsGet: 1, regOverview: 1, regClub: 1, regContacts: 1, regPayList: 1 };
   function adm(action, body, ms) { if (!READ_ONLY[action]) memo = {}; return api('/admin/api/' + action, body || {}, ms); }
   // 先顯示上次的資料（立刻有畫面），同時向系統要最新的；資料沒變就不重畫
   function swr(v, key, action, render) {
@@ -163,7 +163,7 @@
   function logout(msg) { token = ''; me = null; try { sessionStorage.removeItem(KEY); } catch (e) {} show($('vApp'), false); show($('vLogin'), true); step1(); say($('loginMsg'), msg || ''); }
   $('btnLogout').onclick = function () { logout(''); };
 
-  var TABS = [['dash', '儀表板'], ['list', '提案'], ['meeting', '審查會議'], ['roster', '名冊與家長'], ['reg', '報名管理'], ['settings', '期別設定'], ['staff', '人員'], ['log', '紀錄']];
+  var TABS = [['dash', '儀表板'], ['list', '提案'], ['meeting', '審查會議'], ['roster', '名冊與家長'], ['reg', '報名管理'], ['pay', '繳費名單'], ['settings', '期別設定'], ['staff', '人員'], ['log', '紀錄']];
   async function enter() {
     var r = await api('/me');
     if (!r.j.ok || ['系統管理者', '代理管理員', '承辦人'].indexOf(r.j.role) < 0) { logout('請以承辦人或管理者身分登入。'); return; }
@@ -178,7 +178,7 @@
     var nav = $('nav'); nav.textContent = '';
     TABS.forEach(function (t) { nav.appendChild(h('button', { class: cur === t[0] || (cur === 'detail' && t[0] === 'list') ? 'on' : '', text: t[1], onclick: function () { go(t[0]); } })); });
     var v = $('view'); v.textContent = '';
-    ({ dash: viewDash, list: viewList, detail: viewDetail, meeting: viewMeeting, roster: viewRoster, reg: viewReg, settings: viewSettings, staff: viewStaff, log: viewLog })[name](v, arg);
+    ({ dash: viewDash, list: viewList, detail: viewDetail, meeting: viewMeeting, roster: viewRoster, reg: viewReg, pay: viewPay, settings: viewSettings, staff: viewStaff, log: viewLog })[name](v, arg);
   }
   function loading(v) { v.appendChild(h('p', { class: 'muted', text: '讀取中…' })); }
 
@@ -789,6 +789,18 @@
       h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['社團', '下限', '正取', '候補', '檢查', '決定', '操作'].map(function (t) { return h('th', { text: t }); }))), ctb)),
       contactBox, h('p', null, bAll), cmsg));
 
+
+    // 名單公布
+    var pubMsg = h('div', { class: 'msg', role: 'status' });
+    var resUrl = location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'result.html';
+    var bPub = h('button', { text: ov.published ? '取消公布' : '公布名單', class: ov.published ? 'ghost' : '', onclick: async function () {
+      if (!ov.published && !confirm('確定要公布名單嗎？\n家長輸入學號或報名編號後，就能看到各社團的名單（姓名會遮蔽中間的字）。\n建議在開班決定與候補遞補大致確定後再公布。')) return;
+      var r2 = await adm('regPublish', { on: !ov.published }); if (r2.j.ok) go('reg'); else say(pubMsg, errMsg(r2), 'err');
+    } });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '名單公布' }),
+      h('p', { class: 'muted', text: ov.published ? '目前【已公布】（' + fmt(new Date(ov.published).toISOString()) + '）。名單會隨取消、遞補、停開即時更新。家長需輸入學號或報名編號驗證才能查看，名單只顯示班級與遮蔽後的姓名（例：三年二班 王○明）。' : '目前【尚未公布】。公布後，家長可以在下面這個網址查詢各社團的名單。' }),
+      h('input', { type: 'text', readonly: true, value: resUrl, onclick: function () { this.select(); } }), h('p', null, bPub), pubMsg));
+
     // 6. 待重新安置的學生（社團被停開）
     if (ov.displaced && ov.displaced.length) {
       var dtb = h('tbody'), open2 = ov.clubs.filter(function (k) { return k.active && k.left > 0; });
@@ -837,6 +849,84 @@
       card.appendChild(m4);
     }
     if (openClub) { var kk = ov.clubs.filter(function (c) { return c.id === openClub; })[0]; if (kk) showClub(kk); }
+  }
+
+  // ───── 繳費名單 ─────
+  var payState = { inc: false, club: '', status: '', q: '' };
+  var PAY_TEXT = { paid: '已繳費', unpaid: '未繳費', waived: '免繳' };
+  async function viewPay(v) {
+    loading(v);
+    var r = await adm('regPayList', { includeUndecided: payState.inc }); v.textContent = '';
+    if (!r.j.ok) { v.appendChild(h('div', { class: 'banner err', text: r.j.error === 'not_setup' ? '報名系統尚未設定，請先到「報名管理」儲存並同步報名設定。' : errMsg(r) })); return; }
+    var all = r.j.rows, sm = r.j.summary, info = r.j.payInfo, msg = h('div', { class: 'msg', role: 'status' }), out = h('div');
+
+    // 1. 繳費資訊
+    var inM = h('input', { type: 'text', value: info.method || '', placeholder: '例如：郵局劃撥 帳號 0000000-0000000' }), inP = h('input', { type: 'text', value: info.place || '', placeholder: '例如：學務處' });
+    var inD = h('input', { type: 'date', value: info.deadline ? toLocalInput(info.deadline).slice(0, 10) : '' }), inN = h('input', { type: 'text', value: info.note || '', placeholder: '例如：匯款請備註班級座號' });
+    var bInfo = h('button', { text: '儲存繳費資訊', onclick: async function () {
+      var d = inD.value ? new Date(inD.value + 'T23:59:00').getTime() : null;
+      var r2 = await adm('regPayInfoSave', { info: { method: inM.value, place: inP.value, deadline: d, note: inN.value } }); say(msg, r2.j.ok ? '✔ 已儲存。寄繳費通知時會帶入這些內容。' : errMsg(r2), r2.j.ok ? 'ok' : 'err');
+    } });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '繳費資訊（每期填寫一次）' }),
+      h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '繳費方式' }), inM), h('div', null, h('label', { class: 'f', text: '繳費地點' }), inP)),
+      h('div', { class: 'row' }, h('div', null, h('label', { class: 'f', text: '繳費期限' }), inD), h('div', null, h('label', { class: 'f', text: '備註（會寫在通知信裡）' }), inN)), h('p', null, bInfo)));
+
+    // 2. 名單
+    var ckInc = h('input', { type: 'checkbox', checked: payState.inc, onchange: function () { payState.inc = this.checked; go('pay'); } });
+    var clubs = {}; all.forEach(function (x) { clubs[x.club] = x.clubName; });
+    var selClub = h('select', null, h('option', { value: '', text: '全部社團' }), Object.keys(clubs).map(function (k) { return h('option', { value: k, text: clubs[k] }); })); selClub.value = payState.club;
+    var selSt = h('select', null, h('option', { value: '', text: '全部狀態' }), h('option', { value: 'unpaid', text: '未繳費' }), h('option', { value: 'paid', text: '已繳費' }), h('option', { value: 'waived', text: '免繳' })); selSt.value = payState.status;
+    var inQ = h('input', { type: 'text', placeholder: '搜尋姓名、班級、學號', value: payState.q, style: 'max-width:220px' });
+    var tb = h('tbody'), ckAll = h('input', { type: 'checkbox' }), checks = {};
+    function shown() { var q = payState.q.trim().toLowerCase(); return all.filter(function (x) { return (!payState.club || x.club === payState.club) && (!payState.status || x.status === payState.status) && (!q || (x.name + x.cls + x.sid + x.code).toLowerCase().indexOf(q) >= 0); }); }
+    function draw() {
+      tb.textContent = ''; checks = {}; ckAll.checked = false;
+      shown().forEach(function (x) {
+        var ck = h('input', { type: 'checkbox' }); checks[x.sid] = ck;
+        tb.appendChild(h('tr', null, h('td', null, ck), h('td', { text: x.cls + (x.seat ? ' ' + x.seat + ' 號' : '') }), h('td', { text: x.name }), h('td', { text: x.clubName }), h('td', { text: String(x.amount) }),
+          h('td', null, chip(PAY_TEXT[x.status], x.status === 'paid' ? 'ok' : (x.status === 'waived' ? '' : 'warn'))), h('td', { text: x.paidAt ? fmt(new Date(x.paidAt).toISOString()).slice(0, 10) : '' }),
+          h('td', null, x.note || '', ' ', h('a', { href: '#', text: '編輯', onclick: async function (e) { e.preventDefault(); var n = prompt('備註（例如：郵局匯款、現金）', x.note || ''); if (n == null) return; var r3 = await adm('regSetPaid', { sids: [x.sid], status: x.status, note: n }); if (r3.j.ok) go('pay'); else say(msg, errMsg(r3), 'err'); } })),
+          h('td', { class: 'muted', text: x.code }), h('td', { text: x.photo === true ? '同意' : (x.photo === false ? '不同意' : '—'), class: 'muted' })));
+      });
+    }
+    selClub.onchange = function () { payState.club = selClub.value; draw(); }; selSt.onchange = function () { payState.status = selSt.value; draw(); }; inQ.oninput = function () { payState.q = inQ.value; draw(); };
+    ckAll.onchange = function () { Object.keys(checks).forEach(function (k) { checks[k].checked = ckAll.checked; }); };
+    function picked() { return Object.keys(checks).filter(function (k) { return checks[k].checked; }); }
+    async function mark(status) {
+      var ids = picked(); if (!ids.length) { say(msg, '請先勾選學生。', 'err'); return; }
+      var r3 = await adm('regSetPaid', { sids: ids, status: status }); if (r3.j.ok) go('pay'); else say(msg, errMsg(r3), 'err');
+    }
+    async function notify(mode) {
+      var n = all.filter(function (x) { return x.status === 'unpaid' && (mode === 'unpaid' || !x.notifiedAt); }).length;
+      if (!n) { say(msg, mode === 'unpaid' ? '沒有未繳費的學生。' : '沒有需要首次通知的學生。', ''); return; }
+      if (!confirm((mode === 'unpaid' ? '要寄「繳費提醒」給所有尚未繳費的 ' : '要寄「繳費通知」給還沒通知過的 ') + n + ' 位家長嗎？\n信件會依每日寄信額度陸續寄出。')) return;
+      var r3 = await adm('regPayNotify', { mode: mode, includeUndecided: payState.inc });
+      if (!r3.j.ok) { say(msg, r3.j.error === 'no_payinfo' ? '請先填寫並儲存上方的繳費資訊。' : errMsg(r3), 'err'); return; }
+      say(msg, '✔ 已排入 ' + r3.j.queued + ' 封通知信，會陸續寄出。', 'ok'); go('pay');
+    }
+    async function doExport(kind) {
+      say(msg, '正在產生檔案… 約需 20～60 秒，請稍候。'); out.textContent = '';
+      var r3 = await adm('regExport', { kind: kind, includeUndecided: payState.inc }, 150000);
+      if (!r3.j.ok) { say(msg, errMsg(r3), 'err'); return; }
+      say(msg, '✔ 已產生，並存到雲端硬碟「報名名單匯出」資料夾。', 'ok');
+      var f = r3.j;
+      out.appendChild(h('div', { class: 'banner' }, link(f.xlsxUrl, 'Excel（.xlsx）'), '　', f.pdfUrl ? link(f.pdfUrl, 'PDF') : null, '　', link(f.sheetUrl, 'Google 試算表'), '　', link(f.folderUrl, '開啟資料夾')));
+      if (f.pdfError) out.appendChild(h('div', { class: 'banner warn', text: 'PDF 產生失敗（' + f.pdfError + '），請改用 Excel 或試算表另存 PDF。' }));
+      if (f.shareError) out.appendChild(h('div', { class: 'banner err', text: '無法自動共用給你的帳號，所以點開可能會要求權限。原因：' + f.shareError }));
+    }
+    draw();
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '繳費名單' }),
+      h('div', { class: 'grid' },
+        h('div', { class: 'stat' }, h('b', { text: String(sm.total) }), '應繳人數（應收 ' + sm.amount + ' 元）'), h('div', { class: 'stat' }, h('b', { text: String(sm.paid) }), '已繳（' + sm.paidAmount + ' 元）'),
+        h('div', { class: 'stat' }, h('b', { text: String(sm.unpaid) }), '未繳（' + sm.unpaidAmount + ' 元）'), h('div', { class: 'stat' }, h('b', { text: String(sm.waived) }), '免繳')),
+      h('p', { class: 'muted', text: '名單是「已確認開班」社團的正取學生，依班級、座號排序。金額 = 學生費用（一般 1,400、樂器 2,000）＋該社團的額外費用。' }),
+      h('p', null, h('label', { class: 'f' }, ckInc, ' 包含尚未決定開班的社團（預覽用）')),
+      h('div', { class: 'row' }, selClub, selSt, inQ),
+      h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, [ckAll, '班級座號', '姓名', '社團', '金額', '狀態', '繳費日', '備註', '報名編號', '照片'].map(function (t) { return h('th', null, t); }))), tb)),
+      h('p', null, h('button', { class: 'small', text: '標記已繳費', onclick: function () { mark('paid'); } }), ' ', h('button', { class: 'small ghost', text: '標記未繳費', onclick: function () { mark('unpaid'); } }), ' ', h('button', { class: 'small ghost', text: '標記免繳', onclick: function () { mark('waived'); } })),
+      h('p', null, h('button', { class: 'ghost', text: '寄繳費通知（尚未通知的人）', onclick: function () { notify('new'); } }), ' ', h('button', { class: 'ghost', text: '寄繳費提醒（所有未繳費者）', onclick: function () { notify('unpaid'); } })),
+      h('p', null, h('button', { text: '匯出繳費名單（Excel＋PDF）', onclick: function () { doExport('payment'); } }), ' ', h('button', { class: 'ghost', text: '匯出社團名冊（Excel＋PDF）', onclick: function () { doExport('roster'); } })),
+      msg, out));
   }
 
   // ───── 紀錄 ─────

@@ -313,6 +313,18 @@
     return box;
   }
 
+  // 成果照片是否可以公開（只用在該社團的成果頁面；預設不公開，可隨時修改）
+  function photoBox(kid) {
+    var ck = h('input', { type: 'checkbox' }); ck.checked = kid.photo === true;
+    ck.onchange = async function () {
+      var want = ck.checked; reg.lastTouch = Date.now();
+      var r = await api('/parent/photo', { sid: kid.sid, allow: want });
+      if (r.j.ok) { kid.photo = want; say($('regMsg'), want ? '已同意：孩子的活動照片可以放在社團成果頁面。' : '已設定為不公開孩子的照片。', 'ok'); }
+      else { ck.checked = !want; say($('regMsg'), rerr(r), 'err'); }
+    };
+    return h('label', { class: 'muted', style: 'display:block;margin-top:10px' }, ck, ' 同意在「社團成果頁面」公開孩子的活動照片（只用在這個社團的成果頁面，預設不公開，可隨時回來修改）');
+  }
+
   async function act(path, kid, k, question) {
     if (question && !confirm(question)) return;
     reg.lastTouch = Date.now(); say($('regMsg'), '處理中…');
@@ -380,6 +392,10 @@
         if (kid.grade == null) el.appendChild(h('p', { class: 'msg err', text: '無法判斷這位孩子的年級，請洽學務處。' }));
         else el.appendChild(h('div', null, h('p', { class: 'muted', text: '還沒有報名。請選擇一個社團（每位孩子只能報名一個）：' }), list2.length ? list2.map(function (k) { return clubRow(k, kid, 'register'); }) : h('p', { class: 'muted', text: '沒有招收這個年級的社團。' })));
       } else el.appendChild(h('p', { class: 'muted', text: ph === 'before' ? '報名開始後，這裡會出現可以選擇的社團。' : '這位孩子沒有報名任何社團。' }));
+      if (kid.reg || kid.prefs) {
+        if (kid.code) el.appendChild(h('div', { class: 'muted', style: 'margin-top:8px' }, '報名編號：', h('b', { text: kid.code }), '（查詢學校公布的名單時使用）'));
+        el.appendChild(photoBox(kid));
+      }
       box.appendChild(el);
     });
     if (infoBox) box.appendChild(infoBox);
