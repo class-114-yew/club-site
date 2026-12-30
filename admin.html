@@ -125,7 +125,7 @@
     if ((res.status === 401 || (res.status === 403 && token)) && me) { logout('登入已失效或權限已變更，請重新登入。'); }
     return { status: res.status, j: j };
   }
-  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1, rosterStats: 1, rosterPreview: 1, regSettingsGet: 1, regOverview: 1, regClub: 1, regContacts: 1, regPayList: 1 };
+  var READ_ONLY = { dashboard: 1, list: 1, get: 1, settingsGet: 1, log: 1, rosterStats: 1, rosterPreview: 1, regSettingsGet: 1, regOverview: 1, regClub: 1, regContacts: 1, regPayList: 1, regMailStats: 1, regMailList: 1 };
   function adm(action, body, ms) { if (!READ_ONLY[action]) memo = {}; return api('/admin/api/' + action, body || {}, ms); }
   // 先顯示上次的資料（立刻有畫面），同時向系統要最新的；資料沒變就不重畫
   function swr(v, key, action, render) {
@@ -163,7 +163,7 @@
   function logout(msg) { token = ''; me = null; try { sessionStorage.removeItem(KEY); } catch (e) {} show($('vApp'), false); show($('vLogin'), true); step1(); say($('loginMsg'), msg || ''); }
   $('btnLogout').onclick = function () { logout(''); };
 
-  var TABS = [['dash', '儀表板'], ['list', '提案'], ['meeting', '審查會議'], ['roster', '名冊與家長'], ['reg', '報名管理'], ['pay', '繳費名單'], ['settings', '期別設定'], ['staff', '人員'], ['log', '紀錄']];
+  var TABS = [['dash', '儀表板'], ['list', '提案'], ['meeting', '審查會議'], ['roster', '名冊與家長'], ['reg', '報名管理'], ['pay', '繳費名單'], ['mail', '通知信管理'], ['settings', '期別設定'], ['staff', '人員'], ['log', '紀錄']];
   async function enter() {
     var r = await api('/me');
     if (!r.j.ok || ['系統管理者', '代理管理員', '承辦人'].indexOf(r.j.role) < 0) { logout('請以承辦人或管理者身分登入。'); return; }
@@ -178,7 +178,7 @@
     var nav = $('nav'); nav.textContent = '';
     TABS.forEach(function (t) { nav.appendChild(h('button', { class: cur === t[0] || (cur === 'detail' && t[0] === 'list') ? 'on' : '', text: t[1], onclick: function () { go(t[0]); } })); });
     var v = $('view'); v.textContent = '';
-    ({ dash: viewDash, list: viewList, detail: viewDetail, meeting: viewMeeting, roster: viewRoster, reg: viewReg, pay: viewPay, settings: viewSettings, staff: viewStaff, log: viewLog })[name](v, arg);
+    ({ dash: viewDash, list: viewList, detail: viewDetail, meeting: viewMeeting, roster: viewRoster, reg: viewReg, pay: viewPay, mail: viewMail, settings: viewSettings, staff: viewStaff, log: viewLog })[name](v, arg);
   }
   function loading(v) { v.appendChild(h('p', { class: 'muted', text: '讀取中…' })); }
 
@@ -927,6 +927,70 @@
       h('p', null, h('button', { class: 'ghost', text: '寄繳費通知（尚未通知的人）', onclick: function () { notify('new'); } }), ' ', h('button', { class: 'ghost', text: '寄繳費提醒（所有未繳費者）', onclick: function () { notify('unpaid'); } })),
       h('p', null, h('button', { text: '匯出繳費名單（Excel＋PDF）', onclick: function () { doExport('payment'); } }), ' ', h('button', { class: 'ghost', text: '匯出社團名冊（Excel＋PDF）', onclick: function () { doExport('roster'); } })),
       msg, out));
+  }
+
+  // ───── 通知信管理 ─────
+  var mailState = 'pending';
+  async function viewMail(v) {
+    loading(v);
+    var rs = await adm('regMailStats'); 
+    if (!rs.j.ok) { v.textContent = ''; v.appendChild(h('div', { class: 'banner err', text: rs.j.error === 'not_setup' ? '報名系統尚未設定，請先到「報名管理」儲存並同步報名設定。' : errMsg(rs) })); return; }
+    var rl = await adm('regMailList', { state: mailState }); v.textContent = '';
+    var st = rs.j, msg = h('div', { class: 'msg', role: 'status' });
+    var usable = st.quota == null ? null : Math.max(0, st.quota - 40);
+
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '通知信管理' }),
+      st.paused ? h('div', { class: 'banner err', text: '⏸ 目前已暫停寄信。待寄的信不會寄出，按「恢復寄信」後才會繼續。' }) : null,
+      h('div', { class: 'grid' },
+        h('div', { class: 'stat' }, h('b', { text: String(st.pending) }), '待寄'), h('div', { class: 'stat' }, h('b', { text: String(st.failed) }), '失敗'),
+        h('div', { class: 'stat' }, h('b', { text: String(st.sent24h) }), '24 小時內已寄'), h('div', { class: 'stat' }, h('b', { text: st.quota == null ? '—' : String(st.quota) }), '今日剩餘額度')),
+      usable != null && st.pending > usable ? h('div', { class: 'banner warn', text: '待寄 ' + st.pending + ' 封，今日剩餘額度 ' + st.quota + '（系統會保留 40 封給驗證碼等重要信件）。約可再寄 ' + usable + ' 封，其餘會順延到明天自動寄出。' }) : null,
+      st.syncPending ? h('p', { class: 'muted', text: '另有 ' + st.syncPending + ' 筆報名紀錄尚未同步到試算表，會自動補寫。' }) : null,
+      h('p', { class: 'muted', text: '信件由系統自動排隊寄出：每 5 分鐘處理一次，額度用完會等隔天再寄（不算失敗）；寄失敗的信會逐次拉長間隔重試，滿 8 次才列為「失敗」。' }),
+      h('p', null,
+        h('button', { text: '立即寄送', onclick: async function (e) {
+          e.target.disabled = true; say(msg, '寄送中…'); var r = await adm('regMailFlush', {}, 120000); e.target.disabled = false;
+          if (!r.j.ok) { say(msg, errMsg(r), 'err'); return; }
+          say(msg, '✔ 本次寄出 ' + r.j.sent + ' 封' + (r.j.failed ? '，失敗 ' + r.j.failed + ' 封' : '') + (r.j.quota ? '。今日額度已用完，其餘明天再寄。' : '。'), r.j.failed ? 'err' : 'ok'); setTimeout(function () { go('mail'); }, 1200);
+        } }), ' ',
+        h('button', { class: 'ghost', text: st.paused ? '恢復寄信' : '暫停寄信', onclick: async function () {
+          if (!st.paused && !confirm('確定要暫停寄信嗎？暫停期間所有通知信（包含繳費通知）都不會寄出，家長登入驗證碼不受影響。')) return;
+          var r = await adm('regMailPause', { on: !st.paused }); if (r.j.ok) go('mail'); else say(msg, errMsg(r), 'err');
+        } }), ' ', h('button', { class: 'ghost', text: '重新整理', onclick: function () { go('mail'); } })), msg));
+
+    // 清單
+    var STATES = [['pending', '待寄（' + st.pending + '）'], ['failed', '失敗（' + st.failed + '）'], ['sent', '已寄'], ['cancelled', '已取消（' + st.cancelled + '）']];
+    var sel = h('select', null, STATES.map(function (s) { return h('option', { value: s[0], text: s[1] }); })); sel.value = mailState;
+    sel.onchange = function () { mailState = sel.value; go('mail'); };
+    var checks = {}, tb = h('tbody'), rows = rl.j.ok ? rl.j.rows : [];
+    rows.forEach(function (x) {
+      var ck = h('input', { type: 'checkbox' }); checks[x.id] = ck;
+      tb.appendChild(h('tr', null, h('td', null, ck), h('td', { text: fmt(new Date(mailState === 'sent' && x.sentAt ? x.sentAt : x.at).toISOString()) }), h('td', { text: x.to }), h('td', { text: x.subject }), h('td', { text: String(x.tries) }), h('td', { class: 'muted', text: x.err })));
+    });
+    function picked() { return Object.keys(checks).filter(function (k) { return checks[k].checked; }).map(Number); }
+    var msg2 = h('div', { class: 'msg', role: 'status' });
+    var btns = h('p', null);
+    if (mailState === 'pending') btns.appendChild(h('button', { class: 'ghost small', text: '取消勾選的信（不寄出）', onclick: async function () {
+      var ids = picked(); if (!ids.length) { say(msg2, '請先勾選。', 'err'); return; }
+      if (!confirm('確定取消這 ' + ids.length + ' 封信嗎？取消後不會寄出。')) return;
+      var r = await adm('regMailCancel', { ids: ids }); if (r.j.ok) go('mail'); else say(msg2, errMsg(r), 'err');
+    } }));
+    if (mailState === 'failed') {
+      btns.appendChild(h('button', { class: 'small', text: '重試勾選的信', onclick: async function () { var ids = picked(); if (!ids.length) { say(msg2, '請先勾選。', 'err'); return; } var r = await adm('regMailRetry', { ids: ids }); if (r.j.ok) go('mail'); else say(msg2, errMsg(r), 'err'); } }));
+      btns.appendChild(document.createTextNode(' ')); btns.appendChild(h('button', { class: 'ghost small', text: '重試所有失敗的信', onclick: async function () { var r = await adm('regMailRetry', {}); if (r.j.ok) go('mail'); else say(msg2, errMsg(r), 'err'); } }));
+    }
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '信件清單' }), h('div', { class: 'row' }, sel),
+      rows.length ? h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null, ['', mailState === 'sent' ? '寄出時間' : '排入時間', '收件人', '主旨', '重試次數', '原因'].map(function (t) { return h('th', { text: t }); }))), tb)) : h('p', { class: 'muted', text: '沒有資料。' }),
+      rows.length >= 100 ? h('p', { class: 'muted', text: '只顯示最近 100 筆。' }) : null, btns, msg2));
+
+    // 補寄報名狀態
+    var inSid = h('input', { type: 'text', placeholder: '學號', style: 'max-width:200px' }), msg3 = h('div', { class: 'msg', role: 'status' });
+    v.appendChild(h('div', { class: 'card' }, h('h2', { text: '家長沒收到信？重寄目前的報名狀態' }),
+      h('p', { class: 'muted', text: '輸入學生的學號，系統會把這位學生「目前」的報名狀態（社團、正取或候補順位、報名編號）再寄給報名時使用的家長 Email。' }),
+      inSid, h('p', null, h('button', { text: '重寄報名狀態', onclick: async function () {
+        if (!inSid.value.trim()) { say(msg3, '請輸入學號。', 'err'); return; }
+        var r = await adm('regResendStatus', { sid: inSid.value }); say(msg3, r.j.ok ? '✔ 已排入寄送：' + r.j.to : (r.j.error === 'not_registered' ? '這位學生目前沒有報名。' : errMsg(r)), r.j.ok ? 'ok' : 'err');
+      } })), msg3));
   }
 
   // ───── 紀錄 ─────
